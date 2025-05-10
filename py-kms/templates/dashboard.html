@@ -112,7 +112,10 @@
                     {% for client in sorted_clients %}
                     <tr>
                         <td>{{ client.machineName }}</td>
-                        <td>{{ client.applicationId }}</td>
+                        <td>
+                            {{ client.applicationName }}<br>
+                            <small class="text-muted">({{ client.applicationId }})</small>
+                        </td>
                         <td>
                             <span class="badge {% if client.licenseStatus == 'Activated' or client.licenseStatus == 'Licensed' %}bg-success{% else %}bg-warning{% endif %}">
                                 {{ client.licenseStatus }}
