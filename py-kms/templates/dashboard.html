@@ -109,7 +109,7 @@
                     </tr>
                 </thead>
                 <tbody>
-                    {% for client in clients[:5] %}
+                    {% for client in sorted_clients %}
                     <tr>
                         <td>{{ client.machineName }}</td>
                         <td>{{ client.applicationId }}</td>

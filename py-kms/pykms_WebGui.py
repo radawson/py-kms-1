@@ -63,7 +63,7 @@ def index():
             recent_activations.append(c)
         if len(recent_activations) >= 10:
             break
-    return render_template('dashboard.html', stats=stats, clients=clients, unknown_activations=unknown_activations, recent_activations=recent_activations)
+    return render_template('dashboard.html', stats=stats, clients=clients, unknown_activations=unknown_activations, recent_activations=recent_activations, sorted_clients=sorted_clients)
 
 @app.route('/clients')
 def client_list():
