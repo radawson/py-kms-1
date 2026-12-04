@@ -39,7 +39,7 @@ RUN apk add --no-cache --update \
     mv /tmp/sqlite_web/sqlite_web /home/ && \
     rm -rf /tmp/py-kms && \
     rm -rf /tmp/sqlite_web && \
-    pip3 install peewee tzlocal pysqlite3 SQLAlchemy PyMySQL psycopg2-binary && \
+    pip3 install peewee tzlocal pysqlite3 SQLAlchemy PyMySQL 'psycopg[binary]' && \
     chmod a+x /usr/bin/start.sh && \
     apk del git
 
