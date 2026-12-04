@@ -1,0 +1,11 @@
+/opt/py-kms/pykms_server.log
+/opt/py-kms/pykms_logserver.log {
+    weekly
+    rotate 8
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    su pykms pykms
+}

@@ -63,6 +63,13 @@ class KmsServerConfig:
             if not is_valid:
                 raise ConfigurationError(f"Invalid IP address configuration: {error}")
 
+        # Validate the web GUI bind address when one is set.
+        web_host = self.get('web_gui', 'host')
+        if web_host:
+            is_valid, error = validate_ip_address(web_host)
+            if not is_valid:
+                raise ConfigurationError(f"Invalid web GUI host: {error}")
+
         # Validate port
         port = self.get('server', 'port')
         if port is not None:
@@ -176,6 +183,7 @@ class KmsServerConfig:
             },
             'web_gui': {
                 'enabled': False,
+                'host': '127.0.0.1',
                 'port': 8080
             },
             'logging': {

@@ -1,14 +1,40 @@
 [Unit]
 Description=py-kms Server Service
-After=network.target 
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple
-User=pykms # Run as dedicated user
-Group=pykms # Run as dedicated group
-WorkingDirectory=/opt/py-kms  # Set to your project root
-ExecStart=/opt/py-kms/venv/bin/python3 /opt/py-kms/pykms_Server.py --config-file /etc/py-kms/config.yaml
+User=pykms
+Group=pykms
+WorkingDirectory=/opt/py-kms
+ExecStart=/opt/py-kms/venv/bin/python3 /opt/py-kms/pykms_Server.py -dt sqlite -dn sqlite:///pykms_database.db -V INFO -wg --web-port 8080
 Restart=on-failure
+RestartSec=3
+
+# The web GUI binds to 127.0.0.1. nginx on port 80 is the only browser path.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectProc=invisible
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+UMask=0027
+CapabilityBoundingSet=
+AmbientCapabilities=
+ReadWritePaths=/opt/py-kms
 
 [Install]
 WantedBy=multi-user.target

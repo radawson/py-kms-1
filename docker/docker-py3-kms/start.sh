@@ -16,7 +16,7 @@ fi
 
 # Add web GUI if enabled
 if [ "${WEB_GUI}" = "true" ]; then
-    CMD="${CMD} --web-gui --web-port ${WEB_PORT}"
+    CMD="${CMD} --web-gui --web-port ${WEB_PORT} --web-host ${WEB_HOST:-0.0.0.0}"
 fi
 
 # Add database configuration

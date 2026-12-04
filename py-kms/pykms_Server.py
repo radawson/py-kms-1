@@ -319,6 +319,11 @@ Use "STDOUTOFF" to disable stdout messages. Use "FILEOFF" if you not want to cre
         "def": 8080,
         "des": "web_port",
     },
+    "web_host": {
+        "help": "Address the web GUI binds to. Default is 127.0.0.1 so only the local nginx proxy can reach it.",
+        "def": "127.0.0.1",
+        "des": "web_host",
+    },
     "db_type": {
         "help": "Database backend type (sqlite/mysql/postgresql). Default is sqlite.",
         "def": "sqlite",
@@ -495,6 +500,14 @@ def server_options():
         type=int
     )
     server_parser.add_argument(
+        "-wh",
+        "--web-host",
+        action="store",
+        dest=srv_options["web_host"]["des"],
+        default=None,
+        help=srv_options["web_host"]["help"]
+    )
+    server_parser.add_argument(
         "-dt",
         "--db-type",
         action="store",
@@ -625,6 +638,7 @@ def server_options():
             'log_to_console': config.get('logging', 'console', True),
             'web_gui': config.get('web_gui', 'enabled'),
             'web_port': config.get('web_gui', 'port'),
+            'web_host': config.get('web_gui', 'host', '127.0.0.1'),
             'db_type': config.get('database', 'type'),
             'db_name': config.get('database', 'name'),
             'db_host': config.get('database', 'host'),
@@ -635,6 +649,8 @@ def server_options():
         # Override logfile and console settings from command line if provided
         if args.logfile is not None:
             srv_config['logfile'] = args.logfile
+        if args.web_host:
+            srv_config['web_host'] = args.web_host
         if args.no_console:
             srv_config['log_to_console'] = False
         # Ensure loglevel from args overrides config file if specified
@@ -857,12 +873,16 @@ def server_check():
             }
             
             app = init_web_gui(web_config)
-            web_thread = threading.Thread(target=lambda: app.run(host='0.0.0.0', port=srv_config["web_port"]), daemon=True)
+            web_host = srv_config.get("web_host") or "127.0.0.1"
+            web_thread = threading.Thread(
+                target=lambda: app.run(host=web_host, port=srv_config["web_port"]),
+                daemon=True,
+            )
             web_thread.start()
             
             pretty_printer(
                 log_obj=loggersrv.info,
-                put_text="Web GUI started on http://0.0.0.0:%d" % srv_config["web_port"]
+                put_text="Web GUI listening on http://%s:%d" % (web_host, srv_config["web_port"])
             )
         except ImportError as e:
             pretty_printer(

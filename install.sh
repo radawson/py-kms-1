@@ -78,12 +78,9 @@ setup_ubuntu(){
   sudo cp ./resources/config.yaml /etc/py-kms/config.yaml
   sudo chown pykms:pykms /etc/py-kms/config.yaml
 
-  # Copy and enable systemd service
-  echo_out "Setting up systemd service..."
-  sudo cp ./resources/kms-server-ubuntu /lib/systemd/system/kms-server.service
-  sudo systemctl daemon-reload
-  sudo systemctl enable kms-server.service
-  sudo systemctl start kms-server.service
+  # Copy and enable systemd service, then put nginx in front of the web GUI.
+  echo_out "Setting up systemd service and nginx..."
+  sudo ./resources/harden-ubuntu.sh
 }
 
 setup_openwrt(){

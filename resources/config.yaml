@@ -62,6 +62,7 @@ database:
 # Web Interface Settings
 web_gui:
   enabled: false  # Enable web-based GUI
+  host: "127.0.0.1"  # Loopback only; browsers reach it through nginx on port 80
   port: 8080  # Web interface port
 
 # Logging Configuration

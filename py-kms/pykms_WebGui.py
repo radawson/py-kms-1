@@ -130,16 +130,16 @@ def resolve_notification(activation_id):
 
 def save_config(config):
     """Save configuration to file"""
-    config_path = os.path.join(os.path.dirname(__file__), 'config.yaml')
+    config_path = os.path.join(os.path.dirname(__file__), 'web-gui-settings.yaml')
     try:
         with open(config_path, 'w') as f:
             yaml.dump(config, f, default_flow_style=False)
     except Exception as e:
-        loggersrv.error(f"Error saving config.yaml: {e}")
+        loggersrv.error(f"Error saving web-gui-settings.yaml: {e}")
 
 def load_config():
     """Load configuration from file"""
-    config_path = os.path.join(os.path.dirname(__file__), 'config.yaml')
+    config_path = os.path.join(os.path.dirname(__file__), 'web-gui-settings.yaml')
     try:
         with open(config_path, 'r') as f:
             loaded_config = yaml.safe_load(f)
@@ -197,4 +197,4 @@ def init_web_gui(config):
 if __name__ == '__main__':
     config = load_config()
     app = init_web_gui(config)
-    app.run(host='0.0.0.0', port=config.get('web_port', 8080)) 
+    app.run(host=config.get('web_host', '127.0.0.1'), port=config.get('web_port', 8080)) 
