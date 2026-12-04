@@ -24,6 +24,7 @@ distlib>=0.4.4  # Distribution utilities
 distro>=1.9.0  # OS distribution info
 html5lib>=1.1  # HTML parser
 pep517>=0.13.1  # Build system abstraction
+pip-tools>=7.3.1  # Pip tools
 progress>=1.6.1  # Progress bars
 pytoml>=0.1.21  # TOML parser
 retrying>=1.4.2  # Retrying operations
