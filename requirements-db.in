@@ -1,0 +1,8 @@
+# Optional database drivers for PostgreSQL and MySQL/MariaDB backends.
+# Not required for the default SQLite service. Install with:
+#   pip install -r requirements-db.in
+# psycopg 3.3.9 publishes CPython 3.14 wheels for manylinux x86_64.
+# On the 3.2 line, 3.2.10 is the first release that does; earlier 3.2.x
+# would compile from source.
+psycopg[binary]>=3.3.9  # PostgreSQL adapter (psycopg v3)
+PyMySQL>=1.2.4           # MySQL adapter

@@ -210,13 +210,29 @@ class DatabaseBackend:
             activation.resolved = True
             self.session.commit()
 
+def _postgresql_url(config):
+    """Build a SQLAlchemy URL that uses psycopg v3, without double-prefixing."""
+    name = config.get('db_name') or ''
+    if '://' in name:
+        scheme = name.split('://', 1)[0]
+        if scheme.startswith('postgresql') or scheme.startswith('postgres'):
+            url = name
+        else:
+            url = f"postgresql://{config['db_user']}:{config['db_password']}@{config['db_host']}/{config['db_name']}"
+    else:
+        url = f"postgresql://{config['db_user']}:{config['db_password']}@{config['db_host']}/{config['db_name']}"
+    scheme, rest = url.split('://', 1)
+    if '+' not in scheme:
+        return 'postgresql+psycopg://' + rest
+    return url
+
 def create_backend(config):
     """Create database backend based on configuration"""
     if config.get('db_type') == 'mysql':
         connection_string = f"mysql+pymysql://{config['db_user']}:{config['db_password']}@{config['db_host']}/{config['db_name']}?charset=utf8mb4"
     elif config.get('db_type') == 'postgresql':
-        connection_string = f"postgresql+psycopg://{config['db_user']}:{config['db_password']}@{config['db_host']}/{config['db_name']}"
+        connection_string = _postgresql_url(config)
     else:  # Default to SQLite
         connection_string = config.get('db_name', 'sqlite:///pykms_database.db')
 
-    return DatabaseBackend(connection_string) 
+    return DatabaseBackend(connection_string)
