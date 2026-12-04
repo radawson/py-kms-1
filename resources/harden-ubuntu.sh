@@ -10,13 +10,10 @@ if [[ "$(id -u)" -ne 0 ]]; then
 fi
 
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
-WEB_USER="${PYKMS_WEB_USER:-pykms}"
-PASS_FILE="/root/pykms-web-password"
-HTPASSWD="/etc/nginx/pykms.htpasswd"
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y nginx apache2-utils
+apt-get install -y nginx
 
 install -o pykms -g pykms -m 0755 "$ROOT/py-kms/pykms_Server.py" /opt/py-kms/pykms_Server.py
 install -o pykms -g pykms -m 0644 "$ROOT/py-kms/pykms_WebGui.py" /opt/py-kms/pykms_WebGui.py
@@ -34,21 +31,6 @@ install -o root -g root -m 0644 "$ROOT/resources/nginx/pykms.conf" /etc/nginx/si
 ln -sfn /etc/nginx/sites-available/pykms /etc/nginx/sites-enabled/pykms
 rm -f /etc/nginx/sites-enabled/default
 install -o root -g root -m 0644 "$ROOT/resources/logrotate/pykms" /etc/logrotate.d/pykms
-
-if [[ ! -f "$HTPASSWD" ]]; then
-    if [[ -n "${PYKMS_WEB_PASSWORD:-}" ]]; then
-        PASSWORD="$PYKMS_WEB_PASSWORD"
-    else
-        PASSWORD="$(openssl rand -base64 18)"
-    fi
-    htpasswd -bc "$HTPASSWD" "$WEB_USER" "$PASSWORD"
-    umask 077
-    printf 'user=%s\npassword=%s\n' "$WEB_USER" "$PASSWORD" > "$PASS_FILE"
-    chmod 0600 "$PASS_FILE"
-    echo "Web login written to $PASS_FILE"
-fi
-chown root:www-data "$HTPASSWD"
-chmod 0640 "$HTPASSWD"
 
 # Activation records and the log were world-readable.
 chmod 0640 /opt/py-kms/pykms_database.db /opt/py-kms/pykms_server.log /opt/py-kms/pykms_logserver.log 2>/dev/null || true
