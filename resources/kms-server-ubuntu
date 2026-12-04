@@ -8,11 +8,15 @@ Type=simple
 User=pykms
 Group=pykms
 WorkingDirectory=/opt/py-kms
+
+# Load OIDC and other configuration from environment file
+EnvironmentFile=-/etc/py-kms/oidc.env
+
 ExecStart=/opt/py-kms/venv/bin/python3 /opt/py-kms/pykms_Server.py -dt sqlite -dn sqlite:///pykms_database.db -V INFO -wg --web-port 8080
 Restart=on-failure
 RestartSec=3
 
-# The web GUI binds to 127.0.0.1. nginx on port 80 is the only browser path.
+# Security hardening
 NoNewPrivileges=true
 PrivateTmp=true
 PrivateDevices=true

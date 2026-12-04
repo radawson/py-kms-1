@@ -3,92 +3,48 @@
 {% block title %}Logs{% endblock %}
 
 {% block content %}
-<h1 class="mb-4">Server Logs</h1>
+<div class="space-y-6">
+    <h1 class="text-2xl md:text-3xl font-bold text-gray-900 dark:text-white">Server Logs</h1>
 
-<div class="card">
-    <div class="card-body">
-        <div class="d-flex justify-content-between mb-3">
-            <div>
-                <button class="btn btn-primary" id="refreshLogs">
-                    <i class="fas fa-sync-alt"></i> Refresh
-                </button>
-                <div class="form-check form-switch d-inline-block ms-3">
-                    <input class="form-check-input" type="checkbox" id="autoRefresh">
-                    <label class="form-check-label" for="autoRefresh">Auto-refresh</label>
+    <div class="panel">
+        <div class="panel-header">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <div class="flex items-center gap-4">
+                    <button id="refresh-btn" class="btn btn-primary">
+                        <i class="fas fa-sync-alt mr-2" aria-hidden="true"></i>
+                        Refresh
+                    </button>
+                    <label class="flex items-center cursor-pointer">
+                        <input type="checkbox" id="auto-refresh" class="sr-only peer">
+                        <div class="relative w-11 h-6 bg-gray-300 dark:bg-gray-600 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-tog-primary rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-tog-primary"></div>
+                        <span class="ml-2 text-sm text-gray-700 dark:text-gray-300">Auto-refresh</span>
+                    </label>
+                </div>
+                <div>
+                    <label for="log-level" class="sr-only">Filter by level</label>
+                    <select id="log-level" class="form-select">
+                        <option value="all">All Levels</option>
+                        <option value="error">Errors</option>
+                        <option value="warning">Warnings</option>
+                        <option value="info">Info</option>
+                        <option value="debug">Debug</option>
+                    </select>
                 </div>
             </div>
-            <div>
-                <select class="form-select" id="logLevel">
-                    <option value="all">All Levels</option>
-                    <option value="error">Error</option>
-                    <option value="warning">Warning</option>
-                    <option value="info">Info</option>
-                    <option value="debug">Debug</option>
-                </select>
-            </div>
         </div>
-
-        <div class="log-container bg-dark text-light p-3" style="height: 600px; overflow-y: auto; font-family: monospace;">
-            <pre id="logContent"></pre>
+        <div class="panel-body p-0">
+            <div id="log-container" class="log-container h-[500px] md:h-[600px] overflow-y-auto scrollbar-dark">
+                <div id="log-content" class="space-y-0.5 p-4">
+                    <p class="text-gray-500">Loading logs...</p>
+                </div>
+            </div>
         </div>
     </div>
 </div>
+
+<input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
 {% endblock %}
 
 {% block scripts %}
-<script>
-document.addEventListener('DOMContentLoaded', function() {
-    const logContent = document.getElementById('logContent');
-    const refreshBtn = document.getElementById('refreshLogs');
-    const autoRefreshToggle = document.getElementById('autoRefresh');
-    const logLevel = document.getElementById('logLevel');
-    let autoRefreshInterval;
-
-    function fetchLogs() {
-        fetch('/api/logs')
-            .then(response => response.json())
-            .then(data => {
-                if (data.error) {
-                    logContent.textContent = 'Error loading logs: ' + data.error;
-                    return;
-                }
-
-                const selectedLevel = logLevel.value;
-                let logs = data.logs;
-
-                if (selectedLevel !== 'all') {
-                    logs = logs.filter(log => {
-                        const logLowerCase = log.toLowerCase();
-                        return logLowerCase.includes(selectedLevel.toLowerCase());
-                    });
-                }
-
-                logContent.textContent = logs.join('');
-                logContent.scrollTop = logContent.scrollHeight;
-            })
-            .catch(error => {
-                console.error('Error:', error);
-                logContent.textContent = 'Error loading logs';
-            });
-    }
-
-    // Initial load
-    fetchLogs();
-
-    // Manual refresh
-    refreshBtn.addEventListener('click', fetchLogs);
-
-    // Auto-refresh toggle
-    autoRefreshToggle.addEventListener('change', function() {
-        if (this.checked) {
-            autoRefreshInterval = setInterval(fetchLogs, 5000); // Refresh every 5 seconds
-        } else {
-            clearInterval(autoRefreshInterval);
-        }
-    });
-
-    // Log level filter
-    logLevel.addEventListener('change', fetchLogs);
-});
-</script>
-{% endblock %} 
+<script src="{{ url_for('static', filename='js/logs.js') }}"></script>
+{% endblock %}

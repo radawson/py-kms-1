@@ -3,214 +3,146 @@
 {% block title %}Dashboard{% endblock %}
 
 {% block content %}
-<h1 class="mb-4">Dashboard</h1>
+<div class="space-y-6">
+    <h1 class="text-2xl md:text-3xl font-bold text-gray-900 dark:text-white">Dashboard</h1>
 
-<!-- Statistics Cards -->
-<div class="row">
-    <div class="col-md-3">
-        <div class="card bg-primary text-white">
-            <div class="card-body">
-                <h5 class="card-title">Total Clients</h5>
-                <h2 class="card-text">{{ stats.total_clients }}</h2>
+    <!-- Statistics Cards -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="stat-card stat-card-blue">
+            <p class="stat-card-title">Total Clients</p>
+            <p class="stat-card-value" id="stat-total">{{ stats.total_clients }}</p>
+        </div>
+        <div class="stat-card stat-card-green">
+            <p class="stat-card-title">Activated</p>
+            <p class="stat-card-value" id="stat-active">{{ stats.active_clients }}</p>
+        </div>
+        <div class="stat-card stat-card-cyan">
+            <p class="stat-card-title">Windows</p>
+            <p class="stat-card-value" id="stat-windows">{{ stats.windows_clients }}</p>
+        </div>
+        <div class="stat-card stat-card-amber">
+            <p class="stat-card-title">Office</p>
+            <p class="stat-card-value" id="stat-office">{{ stats.office_clients }}</p>
+        </div>
+    </div>
+
+    <!-- Charts -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="panel">
+            <div class="panel-header">
+                <h2 class="panel-title">Client Distribution</h2>
+            </div>
+            <div class="panel-body">
+                <div class="h-64">
+                    <canvas id="distributionChart"></canvas>
+                </div>
+            </div>
+        </div>
+        <div class="panel">
+            <div class="panel-header">
+                <h2 class="panel-title">License Status</h2>
+            </div>
+            <div class="panel-body">
+                <div class="h-64">
+                    <canvas id="statusChart"></canvas>
+                </div>
             </div>
         </div>
     </div>
-    <div class="col-md-3">
-        <div class="card bg-success text-white">
-            <div class="card-body">
-                <h5 class="card-title">Active Clients</h5>
-                <h2 class="card-text">{{ stats.active_clients }}</h2>
+
+    <!-- Unknown Activation Attempts -->
+    {% if unknown_activations %}
+    <div class="panel">
+        <div class="panel-header">
+            <h2 class="panel-title">Unknown Activation Attempts</h2>
+        </div>
+        <div class="panel-body p-0">
+            <div class="overflow-x-auto">
+                <table class="data-table" id="unknownTable">
+                    <thead>
+                        <tr>
+                            <th scope="col">Timestamp</th>
+                            <th scope="col">Client IP</th>
+                            <th scope="col">SKU ID</th>
+                            <th scope="col">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for activation in unknown_activations %}
+                        <tr data-id="{{ activation.id }}">
+                            <td>{{ activation.timestamp|format_datetime }}</td>
+                            <td>{{ activation.client_ip }}</td>
+                            <td class="font-mono text-xs">{{ activation.sku_id|truncate_guid(16) }}</td>
+                            <td>
+                                <button class="btn btn-sm btn-secondary resolve-btn" data-id="{{ activation.id }}">
+                                    <i class="fas fa-check mr-1" aria-hidden="true"></i> Resolve
+                                </button>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
             </div>
         </div>
     </div>
-    <div class="col-md-3">
-        <div class="card bg-info text-white">
-            <div class="card-body">
-                <h5 class="card-title">Windows Clients</h5>
-                <h2 class="card-text">{{ stats.windows_clients }}</h2>
-            </div>
+    {% endif %}
+
+    <!-- Recent Activations -->
+    <div class="panel">
+        <div class="panel-header">
+            <h2 class="panel-title">Recent Activations</h2>
         </div>
-    </div>
-    <div class="col-md-3">
-        <div class="card bg-warning text-white">
-            <div class="card-body">
-                <h5 class="card-title">Office Clients</h5>
-                <h2 class="card-text">{{ stats.office_clients }}</h2>
+        <div class="panel-body p-0">
+            <div class="overflow-x-auto">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Machine Name</th>
+                            <th scope="col">Product</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">Last Request</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for client in recent_clients %}
+                        <tr>
+                            <td class="font-medium">{{ client.machineName or 'Unknown' }}</td>
+                            <td>
+                                <div>{{ client.skuName or 'Unknown' }}</div>
+                                <div class="text-xs text-muted">{{ client.applicationName }}</div>
+                            </td>
+                            <td>
+                                <span class="badge {% if client.licenseStatus == 'Activated' %}badge-success{% else %}badge-warning{% endif %}">
+                                    {{ client.licenseStatus }}
+                                </span>
+                            </td>
+                            <td>
+                                <div>{{ client.lastRequestTime|format_datetime }}</div>
+                                {% if client.ipAddress %}
+                                <div class="text-xs text-muted">{{ client.ipAddress }}</div>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
             </div>
         </div>
     </div>
 </div>
 
-<!-- Charts -->
-<div class="row mt-4">
-    <div class="col-md-6">
-        <div class="card">
-            <div class="card-body">
-                <h5 class="card-title">Client Distribution</h5>
-                <canvas id="clientDistributionChart"></canvas>
-            </div>
-        </div>
-    </div>
-    <div class="col-md-6">
-        <div class="card">
-            <div class="card-body">
-                <h5 class="card-title">License Status</h5>
-                <canvas id="licenseStatusChart"></canvas>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- Unknown Activation Notifications -->
-<div class="card mt-4">
-    <div class="card-body">
-        <h5 class="card-title">Unknown Activation Attempts</h5>
-        <div class="table-responsive">
-            <table class="table" id="unknownActivationsTable">
-                <thead>
-                    <tr>
-                        <th>Timestamp</th>
-                        <th>Client IP</th>
-                        <th>SKU ID</th>
-                        <th>Actions</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for activation in unknown_activations %}
-                    <tr data-id="{{ activation.id }}">
-                        <td>{{ activation.timestamp|format_datetime }}</td>
-                        <td>{{ activation.client_ip }}</td>
-                        <td>{{ activation.sku_id }}</td>
-                        <td>
-                            <button class="btn btn-sm btn-success mark-resolved" onclick="markResolved({{ activation.id }})">
-                                Mark Resolved
-                            </button>
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </div>
-</div>
-
-<!-- Recent Activations -->
-<div class="card mt-4">
-    <div class="card-body">
-        <h5 class="card-title">Recent Activations</h5>
-        <div class="table-responsive">
-            <table class="table">
-                <thead>
-                    <tr>
-                        <th>Machine Name</th>
-                        <th>Application</th>
-                        <th>Status</th>
-                        <th>Last Request</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for client in clients[:5] %}
-                    <tr>
-                        <td>{{ client.machineName }}</td>
-                        <td>{{ client.applicationId }}</td>
-                        <td>
-                            <span class="badge {% if client.licenseStatus == 'Licensed' %}bg-success{% else %}bg-warning{% endif %}">
-                                {{ client.licenseStatus }}
-                            </span>
-                        </td>
-                        <td>{{ client.lastRequestTime|format_datetime }}</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </div>
-</div>
+<input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/chart.umd.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
 <script>
-document.addEventListener('DOMContentLoaded', function() {
-    var windowsClients = Number({{ stats.windows_clients }});
-    var officeClients = Number({{ stats.office_clients }});
-    var activeClients = Number({{ stats.active_clients }});
-    var totalClients = Number({{ stats.total_clients }});
-
-    // Client Distribution Chart
-    new Chart(document.getElementById('clientDistributionChart'), {
-        type: 'pie',
-        data: {
-            labels: ['Windows Clients', 'Office Clients'],
-            datasets: [{
-                data: [windowsClients, officeClients],
-                backgroundColor: ['#0dcaf0', '#ffc107']
-            }]
-        }
-    });
-
-    // License Status Chart
-    new Chart(document.getElementById('licenseStatusChart'), {
-        type: 'bar',
-        data: {
-            labels: ['Licensed', 'Unlicensed'],
-            datasets: [{
-                label: 'Number of Clients',
-                data: [activeClients, totalClients - activeClients],
-                backgroundColor: ['#198754', '#dc3545']
-            }]
-        },
-        options: {
-            scales: {
-                y: {
-                    beginAtZero: true,
-                    suggestedMax: totalClients + 1
-                }
-            },
-            plugins: {
-                tooltip: {
-                    callbacks: {
-                        label: function(context) {
-                            return context.raw + ' clients';
-                        }
-                    }
-                }
-            }
-        }
-    });
-});
-
-function markResolved(activationId) {
-    fetch('/api/notifications/resolve/' + activationId, {
-        method: 'POST'
-    })
-    .then(response => response.json())
-    .then(data => {
-        if (data.status === 'success') {
-            // Remove the row from the table
-            document.querySelector(`tr[data-id="${activationId}"]`).remove();
-        }
-    });
-}
-
-// Periodically check for new notifications
-setInterval(() => {
-    fetch('/api/notifications')
-    .then(response => response.json())
-    .then(data => {
-        const tbody = document.querySelector('#unknownActivationsTable tbody');
-        tbody.innerHTML = data.notifications.map(n => `
-            <tr data-id="${n.id}">
-                <td>${n.timestamp}</td>
-                <td>${n.client_ip}</td>
-                <td>${n.sku_id}</td>
-                <td>
-                    <button class="btn btn-sm btn-success mark-resolved" onclick="markResolved(${n.id})">
-                        Mark Resolved
-                    </button>
-                </td>
-            </tr>
-        `).join('');
-    });
-}, 30000); // Check every 30 seconds
+    window.dashboardData = {
+        windows: {{ stats.windows_clients }},
+        office: {{ stats.office_clients }},
+        active: {{ stats.active_clients }},
+        total: {{ stats.total_clients }}
+    };
 </script>
-{% endblock %} 
+{% endblock %}

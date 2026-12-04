@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+
+{% block title %}How to Activate{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+    <h1 class="text-2xl md:text-3xl font-bold text-gray-900 dark:text-white">How to Activate</h1>
+    
+    <p class="text-gray-600 dark:text-gray-400">
+        This guide explains how to activate Windows and Microsoft Office using the {{ site_name }} server.
+    </p>
+
+    <!-- KMS Server Info -->
+    <div class="panel">
+        <div class="panel-header">
+            <h2 class="panel-title">KMS Server Information</h2>
+        </div>
+        <div class="panel-body">
+            <dl class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                    <dt class="text-sm text-muted">Server Address</dt>
+                    <dd class="text-lg font-mono font-semibold text-gray-900 dark:text-white">{{ kms_host }}</dd>
+                </div>
+                <div>
+                    <dt class="text-sm text-muted">Port</dt>
+                    <dd class="text-lg font-mono font-semibold text-gray-900 dark:text-white">{{ kms_port }}</dd>
+                </div>
+            </dl>
+            <div class="mt-4 text-sm text-muted">
+                <i class="fas fa-network-wired mr-1" aria-hidden="true"></i>
+                DNS SRV record: <code class="font-mono">_vlmcs._tcp.techopsgroup.com</code>
+            </div>
+        </div>
+    </div>
+
+    <!-- Windows Activation -->
+    <div class="panel">
+        <div class="panel-header">
+            <h2 class="panel-title">
+                <i class="fab fa-windows text-blue-500 mr-2" aria-hidden="true"></i>
+                Windows Activation
+            </h2>
+        </div>
+        <div class="panel-body space-y-4">
+            <p class="text-sm text-muted">
+                Run these commands in an elevated Command Prompt (Administrator):
+            </p>
+            
+            <div class="space-y-4">
+                <div>
+                    <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">1. Set the KMS server</h3>
+                    <div class="code-block">slmgr /skms {{ kms_host }}:{{ kms_port }}</div>
+                </div>
+                
+                <div>
+                    <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">2. Activate Windows</h3>
+                    <div class="code-block">slmgr /ato</div>
+                </div>
+                
+                <div>
+                    <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">3. Verify activation (optional)</h3>
+                    <div class="code-block">slmgr /dli</div>
+                </div>
+            </div>
+
+            <div class="alert alert-warning mt-4">
+                <div class="flex items-start">
+                    <i class="fas fa-exclamation-triangle mt-0.5 mr-3 flex-shrink-0" aria-hidden="true"></i>
+                    <div>
+                        <p class="font-medium">Volume License Required</p>
+                        <p class="text-sm mt-1">Windows must be using a Volume License (VL) or GVLK product key. Retail versions cannot activate via KMS.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Office Activation -->
+    <div class="panel">
+        <div class="panel-header">
+            <h2 class="panel-title">
+                <i class="fas fa-file-word text-blue-600 mr-2" aria-hidden="true"></i>
+                Microsoft Office Activation
+            </h2>
+        </div>
+        <div class="panel-body space-y-4">
+            <p class="text-sm text-muted">
+                Run these commands in an elevated Command Prompt. First, navigate to the Office installation directory:
+            </p>
+            
+            <div class="space-y-4">
+                <div>
+                    <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">1. Navigate to Office directory</h3>
+                    <div class="code-block"><span class="text-gray-500"># For 64-bit Office</span>
+cd "C:\Program Files\Microsoft Office\Office16"
+
+<span class="text-gray-500"># For 32-bit Office on 64-bit Windows</span>
+cd "C:\Program Files (x86)\Microsoft Office\Office16"</div>
+                    <p class="text-xs text-muted mt-1">Replace "Office16" with your version (Office15 for 2013, Office14 for 2010)</p>
+                </div>
+                
+                <div>
+                    <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">2. Set the KMS server</h3>
+                    <div class="code-block">cscript ospp.vbs /sethst:{{ kms_host }}</div>
+                </div>
+                
+                <div>
+                    <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">3. Set the KMS port (if non-standard)</h3>
+                    <div class="code-block">cscript ospp.vbs /setprt:{{ kms_port }}</div>
+                </div>
+                
+                <div>
+                    <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">4. Activate Office</h3>
+                    <div class="code-block">cscript ospp.vbs /act</div>
+                </div>
+                
+                <div>
+                    <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">5. Verify activation (optional)</h3>
+                    <div class="code-block">cscript ospp.vbs /dstatus</div>
+                </div>
+            </div>
+
+            <div class="alert alert-info mt-4">
+                <div class="flex items-start">
+                    <i class="fas fa-info-circle mt-0.5 mr-3 flex-shrink-0" aria-hidden="true"></i>
+                    <div>
+                        <p class="font-medium">Volume License Edition Required</p>
+                        <p class="text-sm mt-1">Only Volume License editions of Office (not retail or Microsoft 365) can be activated via KMS.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Troubleshooting -->
+    <div class="panel">
+        <div class="panel-header">
+            <h2 class="panel-title">
+                <i class="fas fa-tools text-gray-500 mr-2" aria-hidden="true"></i>
+                Troubleshooting
+            </h2>
+        </div>
+        <div class="panel-body">
+            <dl class="space-y-4">
+                <div>
+                    <dt class="font-medium text-gray-900 dark:text-white">Error 0xC004F074 - KMS server unavailable</dt>
+                    <dd class="text-sm text-muted mt-1">
+                        Check network connectivity to {{ kms_host }} on port {{ kms_port }}. Ensure no firewall is blocking the connection.
+                    </dd>
+                </div>
+                <div>
+                    <dt class="font-medium text-gray-900 dark:text-white">Error 0xC004F038 - Count insufficient</dt>
+                    <dd class="text-sm text-muted mt-1">
+                        KMS requires a minimum number of clients before activation succeeds. Contact your administrator if this persists.
+                    </dd>
+                </div>
+                <div>
+                    <dt class="font-medium text-gray-900 dark:text-white">Error 0xC004F069 - Product key blocked</dt>
+                    <dd class="text-sm text-muted mt-1">
+                        The installed product key is not a valid volume license key. Install the correct GVLK for your product.
+                    </dd>
+                </div>
+            </dl>
+        </div>
+    </div>
+</div>
+{% endblock %}
