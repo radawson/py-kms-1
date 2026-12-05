@@ -79,10 +79,13 @@
                         <span class="truncate">{{ user.name }}</span>
                     </div>
                     {% if not auth_disabled %}
-                    <a href="{{ url_for('logout') }}" class="text-gray-400 hover:text-white ml-2" title="Logout">
-                        <i class="fas fa-sign-out-alt" aria-hidden="true"></i>
-                        <span class="sr-only">Logout</span>
-                    </a>
+                    <form action="{{ url_for('logout') }}" method="POST" class="inline">
+                        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="text-gray-400 hover:text-white ml-2" title="Logout">
+                            <i class="fas fa-sign-out-alt" aria-hidden="true"></i>
+                            <span class="sr-only">Logout</span>
+                        </button>
+                    </form>
                     {% endif %}
                 </div>
                 {% endif %}
@@ -108,14 +111,5 @@
 
     <script src="{{ url_for('static', filename='js/app.js') }}"></script>
     {% block scripts %}{% endblock %}
-    
-    <script>
-        // Initialize theme UI on page load
-        document.addEventListener('DOMContentLoaded', function() {
-            if (window.ThemeManager) {
-                window.ThemeManager.updateUI();
-            }
-        });
-    </script>
 </body>
 </html>

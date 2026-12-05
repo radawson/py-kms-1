@@ -53,7 +53,7 @@
                     <thead>
                         <tr>
                             <th scope="col">
-                                <a href="?sort=machineName&order={% if sort_by == 'machineName' and sort_order == 'asc' %}desc{% else %}asc{% endif %}&search={{ search }}&per_page={{ per_page }}" 
+                                <a href="?sort=machineName&amp;order={% if sort_by == 'machineName' and sort_order == 'asc' %}desc{% else %}asc{% endif %}&amp;search={{ search|urlencode }}&amp;per_page={{ per_page }}" 
                                    class="flex items-center hover:text-tog-primary">
                                     Machine
                                     {% if sort_by == 'machineName' %}
@@ -62,7 +62,7 @@
                                 </a>
                             </th>
                             <th scope="col">
-                                <a href="?sort=skuName&order={% if sort_by == 'skuName' and sort_order == 'asc' %}desc{% else %}asc{% endif %}&search={{ search }}&per_page={{ per_page }}"
+                                <a href="?sort=skuName&amp;order={% if sort_by == 'skuName' and sort_order == 'asc' %}desc{% else %}asc{% endif %}&amp;search={{ search|urlencode }}&amp;per_page={{ per_page }}"
                                    class="flex items-center hover:text-tog-primary">
                                     Product
                                     {% if sort_by == 'skuName' %}
@@ -71,7 +71,7 @@
                                 </a>
                             </th>
                             <th scope="col">
-                                <a href="?sort=licenseStatus&order={% if sort_by == 'licenseStatus' and sort_order == 'asc' %}desc{% else %}asc{% endif %}&search={{ search }}&per_page={{ per_page }}"
+                                <a href="?sort=licenseStatus&amp;order={% if sort_by == 'licenseStatus' and sort_order == 'asc' %}desc{% else %}asc{% endif %}&amp;search={{ search|urlencode }}&amp;per_page={{ per_page }}"
                                    class="flex items-center hover:text-tog-primary">
                                     Status
                                     {% if sort_by == 'licenseStatus' %}
@@ -80,7 +80,7 @@
                                 </a>
                             </th>
                             <th scope="col">
-                                <a href="?sort=lastRequestTime&order={% if sort_by == 'lastRequestTime' and sort_order == 'asc' %}desc{% else %}asc{% endif %}&search={{ search }}&per_page={{ per_page }}"
+                                <a href="?sort=lastRequestTime&amp;order={% if sort_by == 'lastRequestTime' and sort_order == 'asc' %}desc{% else %}asc{% endif %}&amp;search={{ search|urlencode }}&amp;per_page={{ per_page }}"
                                    class="flex items-center hover:text-tog-primary">
                                     Last Request
                                     {% if sort_by == 'lastRequestTime' %}
@@ -89,7 +89,7 @@
                                 </a>
                             </th>
                             <th scope="col">
-                                <a href="?sort=requestCount&order={% if sort_by == 'requestCount' and sort_order == 'asc' %}desc{% else %}asc{% endif %}&search={{ search }}&per_page={{ per_page }}"
+                                <a href="?sort=requestCount&amp;order={% if sort_by == 'requestCount' and sort_order == 'asc' %}desc{% else %}asc{% endif %}&amp;search={{ search|urlencode }}&amp;per_page={{ per_page }}"
                                    class="flex items-center hover:text-tog-primary">
                                     Requests
                                     {% if sort_by == 'requestCount' %}
@@ -157,11 +157,11 @@
                 </div>
                 <div class="pagination">
                     {% if page > 1 %}
-                    <a href="?page=1&search={{ search }}&per_page={{ per_page }}&sort={{ sort_by }}&order={{ sort_order }}" 
+                    <a href="?page=1&amp;search={{ search|urlencode }}&amp;per_page={{ per_page }}&amp;sort={{ sort_by }}&amp;order={{ sort_order }}" 
                        class="pagination-btn" aria-label="First page">
                         <i class="fas fa-angle-double-left" aria-hidden="true"></i>
                     </a>
-                    <a href="?page={{ page - 1 }}&search={{ search }}&per_page={{ per_page }}&sort={{ sort_by }}&order={{ sort_order }}" 
+                    <a href="?page={{ page - 1 }}&amp;search={{ search|urlencode }}&amp;per_page={{ per_page }}&amp;sort={{ sort_by }}&amp;order={{ sort_order }}" 
                        class="pagination-btn" aria-label="Previous page">
                         <i class="fas fa-angle-left" aria-hidden="true"></i>
                     </a>
@@ -171,7 +171,7 @@
                     {% set end_page = [total_pages, page + 2]|min %}
                     
                     {% for p in range(start_page, end_page + 1) %}
-                    <a href="?page={{ p }}&search={{ search }}&per_page={{ per_page }}&sort={{ sort_by }}&order={{ sort_order }}" 
+                    <a href="?page={{ p }}&amp;search={{ search|urlencode }}&amp;per_page={{ per_page }}&amp;sort={{ sort_by }}&amp;order={{ sort_order }}" 
                        class="pagination-btn {% if p == page %}active{% endif %}"
                        {% if p == page %}aria-current="page"{% endif %}>
                         {{ p }}
@@ -179,11 +179,11 @@
                     {% endfor %}
                     
                     {% if page < total_pages %}
-                    <a href="?page={{ page + 1 }}&search={{ search }}&per_page={{ per_page }}&sort={{ sort_by }}&order={{ sort_order }}" 
+                    <a href="?page={{ page + 1 }}&amp;search={{ search|urlencode }}&amp;per_page={{ per_page }}&amp;sort={{ sort_by }}&amp;order={{ sort_order }}" 
                        class="pagination-btn" aria-label="Next page">
                         <i class="fas fa-angle-right" aria-hidden="true"></i>
                     </a>
-                    <a href="?page={{ total_pages }}&search={{ search }}&per_page={{ per_page }}&sort={{ sort_by }}&order={{ sort_order }}" 
+                    <a href="?page={{ total_pages }}&amp;search={{ search|urlencode }}&amp;per_page={{ per_page }}&amp;sort={{ sort_by }}&amp;order={{ sort_order }}" 
                        class="pagination-btn" aria-label="Last page">
                         <i class="fas fa-angle-double-right" aria-hidden="true"></i>
                     </a>
@@ -196,16 +196,15 @@
 </div>
 
 <!-- Details Modal -->
-<div id="details-modal" class="fixed inset-0 z-50 hidden" aria-modal="true" role="dialog">
-    <div class="fixed inset-0 bg-black/50" id="modal-overlay"></div>
-    <div class="fixed inset-0 flex items-center justify-center p-4">
-        <div class="bg-white dark:bg-gray-800 rounded-xl shadow-xl max-w-lg w-full max-h-[90vh] overflow-auto">
+<div id="details-modal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="fixed inset-0 bg-black/50" id="modal-overlay" aria-hidden="true"></div>
+    <div class="fixed inset-0 flex items-center justify-center p-4 pointer-events-none">
+        <div class="bg-white dark:bg-gray-800 rounded-xl shadow-xl max-w-lg w-full max-h-[90vh] overflow-auto pointer-events-auto" role="document">
             <div class="p-6">
                 <div class="flex items-center justify-between mb-4">
-                    <h3 class="text-lg font-semibold text-gray-900 dark:text-white">Client Details</h3>
-                    <button id="close-modal" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200">
+                    <h3 id="modal-title" class="text-lg font-semibold text-gray-900 dark:text-white">Client Details</h3>
+                    <button id="close-modal" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200" aria-label="Close dialog">
                         <i class="fas fa-times" aria-hidden="true"></i>
-                        <span class="sr-only">Close</span>
                     </button>
                 </div>
                 <dl class="space-y-3 text-sm">

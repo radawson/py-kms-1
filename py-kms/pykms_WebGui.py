@@ -23,16 +23,20 @@ Environment Variables:
 """
 
 import os
+import re
+import json
+import base64
 import logging
 import secrets
 from datetime import datetime
 from functools import wraps
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 from flask import (
     Flask, render_template, jsonify, request, current_app,
     redirect, url_for, session, abort, g
 )
+from werkzeug.exceptions import HTTPException
 from authlib.integrations.flask_client import OAuth
 
 from pykms_Database import create_backend
@@ -52,16 +56,29 @@ app.config['PERMANENT_SESSION_LIFETIME'] = 3600 * 8  # 8 hours
 # OAuth setup
 oauth = OAuth(app)
 
-# Cache KmsDataBase for SKU lookups
+# Cache KmsDataBase for SKU lookups with pre-built indexes
 _kms_db_cache = None
+_app_id_index = {}
+_sku_id_index = {}
 
 
 def get_kms_db():
-    """Get cached KmsDataBase dictionary."""
-    global _kms_db_cache
+    """Get cached KmsDataBase dictionary with pre-built indexes."""
+    global _kms_db_cache, _app_id_index, _sku_id_index
     if _kms_db_cache is None:
         try:
             _kms_db_cache = kmsDB2Dict()
+            # Build indexes for fast lookup
+            for aid, app_data in _kms_db_cache.get('appItems', {}).items():
+                aid_norm = aid.strip('{}').lower()
+                _app_id_index[aid_norm] = app_data.get('DisplayName')
+                for kms_data in app_data.get('KmsItems', {}).values():
+                    for sid, sku_data in kms_data.get('SkuItems', {}).items():
+                        sid_norm = sid.strip('{}').lower()
+                        _sku_id_index[sid_norm] = (
+                            sku_data.get('DisplayName'),
+                            app_data.get('DisplayName')
+                        )
         except Exception as e:
             loggersrv.error(f"Failed to load KmsDataBase: {e}")
             _kms_db_cache = {'appItems': {}}
@@ -69,65 +86,42 @@ def get_kms_db():
 
 
 def lookup_product_name(app_id, sku_id):
-    """Look up human-readable product names from GUIDs."""
-    kmsdb = get_kms_db()
+    """Look up human-readable product names from GUIDs using cached indexes."""
+    get_kms_db()  # Ensure indexes are built
+    
     app_name = None
     sku_name = None
     
-    if app_id:
-        app_id_normalized = str(app_id).strip('{}').lower()
-    else:
-        app_id_normalized = None
     if sku_id:
         sku_id_normalized = str(sku_id).strip('{}').lower()
-    else:
-        sku_id_normalized = None
+        if sku_id_normalized in _sku_id_index:
+            sku_name, app_name = _sku_id_index[sku_id_normalized]
     
-    for aid, app_data in kmsdb.get('appItems', {}).items():
-        aid_norm = aid.strip('{}').lower()
-        if app_id_normalized and aid_norm == app_id_normalized:
-            app_name = app_data.get('DisplayName')
-        
-        for kms_data in app_data.get('KmsItems', {}).values():
-            for sid, sku_data in kms_data.get('SkuItems', {}).items():
-                sid_norm = sid.strip('{}').lower()
-                if sku_id_normalized and sid_norm == sku_id_normalized:
-                    sku_name = sku_data.get('DisplayName')
-                    if not app_name:
-                        app_name = app_data.get('DisplayName')
-                    return app_name, sku_name
+    if not app_name and app_id:
+        app_id_normalized = str(app_id).strip('{}').lower()
+        app_name = _app_id_index.get(app_id_normalized)
     
     return app_name, sku_name
 
 
 def is_windows_app(app_id):
     """Check if an application ID is Windows (not Office)."""
-    kmsdb = get_kms_db()
+    get_kms_db()
     if not app_id:
         return False
     app_id_normalized = str(app_id).strip('{}').lower()
-    
-    for aid, app_data in kmsdb.get('appItems', {}).items():
-        aid_norm = aid.strip('{}').lower()
-        if aid_norm == app_id_normalized:
-            display_name = app_data.get('DisplayName', '').lower()
-            return 'windows' in display_name and 'office' not in display_name
-    return False
+    display_name = _app_id_index.get(app_id_normalized, '').lower()
+    return 'windows' in display_name and 'office' not in display_name
 
 
 def is_office_app(app_id):
     """Check if an application ID is Office."""
-    kmsdb = get_kms_db()
+    get_kms_db()
     if not app_id:
         return False
     app_id_normalized = str(app_id).strip('{}').lower()
-    
-    for aid, app_data in kmsdb.get('appItems', {}).items():
-        aid_norm = aid.strip('{}').lower()
-        if aid_norm == app_id_normalized:
-            display_name = app_data.get('DisplayName', '').lower()
-            return 'office' in display_name
-    return False
+    display_name = _app_id_index.get(app_id_normalized, '').lower()
+    return 'office' in display_name
 
 
 def is_auth_disabled():
@@ -189,7 +183,7 @@ def check_required_role():
     
     user = session.get('user', {})
     
-    # Check realm roles
+    # Check realm roles (from decoded access token claims)
     realm_roles = user.get('realm_access', {}).get('roles', [])
     if required_role in realm_roles:
         return True
@@ -210,7 +204,10 @@ def login_required(f):
         if not is_authenticated():
             if request.is_json or request.path.startswith('/api/'):
                 return jsonify({'error': 'Authentication required'}), 401
-            session['next_url'] = request.url
+            # Store relative path, not full URL (avoids HTTP vs HTTPS issues behind proxy)
+            session['next_url'] = request.path
+            if request.query_string:
+                session['next_url'] += '?' + request.query_string.decode('utf-8')
             return redirect(url_for('login'))
         
         if not check_required_role():
@@ -264,26 +261,37 @@ def inject_globals():
     }
 
 
+def redact_db_password(db_name):
+    """Redact password from database connection string."""
+    if not db_name:
+        return db_name
+    # Match postgresql://user:password@host or mysql://user:password@host
+    return re.sub(r'(://[^:]+:)[^@]+(@)', r'\1****\2', str(db_name))
+
+
 # Template filters
 @app.template_filter('format_datetime')
 def format_datetime_filter(value, show_tz=True):
-    """Format datetime objects for display with timezone."""
+    """Format datetime objects for display.
+    
+    Note: Timestamps from the database are stored as naive local time via
+    datetime.fromtimestamp() in UnixTimestamp.process_bind_param(). We display
+    them as-is without additional timezone conversion to avoid double-offset.
+    """
     if value is None:
         return ''
     try:
         if isinstance(value, (int, float)):
             value = datetime.fromtimestamp(value)
+        # Display as local time without re-applying timezone offset
         if show_tz:
             try:
                 from tzlocal import get_localzone
                 tz = get_localzone()
-                if value.tzinfo is None:
-                    import pytz
-                    value = pytz.utc.localize(value)
-                local_dt = value.astimezone(tz)
-                return local_dt.strftime('%Y-%m-%d %H:%M:%S %Z')
+                # Format with timezone name but don't convert
+                return value.strftime('%Y-%m-%d %H:%M:%S') + f' {tz.key}'
             except (ImportError, Exception):
-                return value.strftime('%Y-%m-%d %H:%M:%S UTC')
+                return value.strftime('%Y-%m-%d %H:%M:%S')
         return value.strftime('%Y-%m-%d %H:%M:%S')
     except (ValueError, AttributeError):
         return str(value)
@@ -300,7 +308,7 @@ def truncate_guid_filter(value, length=8):
     return value
 
 
-# Error handlers
+# Error handlers - pass through HTTPException to preserve proper status codes
 @app.errorhandler(400)
 def bad_request(e):
     if request.is_json or request.path.startswith('/api/'):
@@ -329,6 +337,15 @@ def not_found(e):
     return render_template('error.html', code=404, message='Page Not Found'), 404
 
 
+@app.errorhandler(405)
+def method_not_allowed(e):
+    if request.is_json or request.path.startswith('/api/'):
+        response = jsonify({'error': 'Method not allowed'})
+        response.headers['Allow'] = e.valid_methods if hasattr(e, 'valid_methods') else ''
+        return response, 405
+    return render_template('error.html', code=405, message='Method Not Allowed'), 405
+
+
 @app.errorhandler(500)
 def internal_error(e):
     loggersrv.error(f"Internal server error: {e}")
@@ -339,6 +356,9 @@ def internal_error(e):
 
 @app.errorhandler(Exception)
 def handle_exception(e):
+    # Pass through HTTP exceptions to their dedicated handlers
+    if isinstance(e, HTTPException):
+        return e
     loggersrv.error(f"Unhandled exception: {e}", exc_info=True)
     if request.is_json or request.path.startswith('/api/'):
         return jsonify({'error': 'An unexpected error occurred'}), 500
@@ -377,13 +397,36 @@ def auth_callback():
         token = keycloak.authorize_access_token()
         userinfo = token.get('userinfo', {})
         
+        # Extract roles from the access token claims
+        # Keycloak puts realm_access and resource_access in the JWT access token payload,
+        # not in the top-level token response. Decode the JWT to get claims.
+        access_token_claims = {}
+        if 'access_token' in token:
+            access_token_str = token['access_token']
+            try:
+                # JWT format: header.payload.signature
+                # Decode the payload (second part) without verifying
+                # (Keycloak already verified it; we just need to read claims)
+                parts = access_token_str.split('.')
+                if len(parts) >= 2:
+                    # Add padding if needed for base64 decode
+                    payload = parts[1]
+                    padding = 4 - len(payload) % 4
+                    if padding != 4:
+                        payload += '=' * padding
+                    decoded = base64.urlsafe_b64decode(payload)
+                    access_token_claims = json.loads(decoded)
+            except (ValueError, json.JSONDecodeError) as e:
+                loggersrv.warning(f"Failed to decode access token claims: {e}")
+        
         # Store user info and tokens in session
         session['user'] = {
             'name': userinfo.get('name', userinfo.get('preferred_username', 'User')),
             'email': userinfo.get('email', ''),
             'sub': userinfo.get('sub', ''),
-            'realm_access': token.get('realm_access', {}),
-            'resource_access': token.get('resource_access', {}),
+            # Get roles from decoded access token claims (Keycloak standard)
+            'realm_access': access_token_claims.get('realm_access', {}),
+            'resource_access': access_token_claims.get('resource_access', {}),
         }
         session['id_token'] = token.get('id_token')
         session.permanent = True
@@ -394,7 +437,11 @@ def auth_callback():
             return render_template('error.html', code=403,
                 message='You do not have the required role to access this application.'), 403
         
-        next_url = session.pop('next_url', url_for('index'))
+        # Use stored relative path
+        next_url = session.pop('next_url', '/')
+        # Validate next_url is a relative path to prevent open redirect
+        if not next_url.startswith('/') or next_url.startswith('//'):
+            next_url = '/'
         return redirect(next_url)
         
     except Exception as e:
@@ -403,9 +450,9 @@ def auth_callback():
             message='Authentication failed. Please try again.'), 500
 
 
-@app.route('/logout')
+@app.route('/logout', methods=['POST'])
 def logout():
-    """Logout and end Keycloak session."""
+    """Logout and end Keycloak session. Requires POST with CSRF token."""
     if is_auth_disabled():
         session.clear()
         return redirect(url_for('index'))
@@ -498,10 +545,54 @@ def client_list():
     
     clients = db.get_all_clients()
     
-    enriched_clients = []
+    # Filter first to reduce the set
+    filtered_clients = []
     for client in clients:
+        if search:
+            search_lower = search.lower()
+            # Quick filter without full enrichment
+            searchable = ' '.join(filter(None, [
+                client.machineName,
+                client.applicationName,
+                client.skuName,
+                getattr(client, 'ipAddress', ''),
+                client.licenseStatus
+            ])).lower()
+            if search_lower not in searchable:
+                continue
+        filtered_clients.append(client)
+    
+    # Sort
+    sort_key_map = {
+        'machineName': lambda x: (x.machineName or '').lower(),
+        'applicationName': lambda x: (x.applicationName or '').lower(),
+        'skuName': lambda x: (x.skuName or '').lower(),
+        'licenseStatus': lambda x: (x.licenseStatus or '').lower(),
+        'lastRequestTime': lambda x: x.lastRequestTime if x.lastRequestTime else datetime.min,
+        'requestCount': lambda x: x.requestCount or 0,
+    }
+    
+    if sort_by in sort_key_map:
+        filtered_clients.sort(
+            key=sort_key_map[sort_by],
+            reverse=(sort_order == 'desc')
+        )
+    
+    total_clients = len(filtered_clients)
+    total_pages = (total_clients + per_page - 1) // per_page if total_clients > 0 else 1
+    
+    # Clamp page to valid range
+    page = max(1, min(page, total_pages))
+    
+    start_idx = (page - 1) * per_page
+    end_idx = start_idx + per_page
+    paginated_clients = filtered_clients[start_idx:end_idx]
+    
+    # Enrich only the paginated subset
+    enriched_clients = []
+    for client in paginated_clients:
         app_name, sku_name = lookup_product_name(client.applicationId, client.skuId)
-        enriched = {
+        enriched_clients.append({
             'id': client.id,
             'machineName': client.machineName or '',
             'clientMachineId': client.clientMachineId or '',
@@ -514,46 +605,11 @@ def client_list():
             'requestCount': client.requestCount or 0,
             'kmsEpid': client.kmsEpid or '',
             'ipAddress': getattr(client, 'ipAddress', '') or ''
-        }
-        
-        if search:
-            search_lower = search.lower()
-            searchable = ' '.join([
-                enriched['machineName'],
-                enriched['applicationName'],
-                enriched['skuName'],
-                enriched['ipAddress'],
-                enriched['licenseStatus']
-            ]).lower()
-            if search_lower not in searchable:
-                continue
-        
-        enriched_clients.append(enriched)
-    
-    sort_key_map = {
-        'machineName': lambda x: (x['machineName'] or '').lower(),
-        'applicationName': lambda x: (x['applicationName'] or '').lower(),
-        'skuName': lambda x: (x['skuName'] or '').lower(),
-        'licenseStatus': lambda x: (x['licenseStatus'] or '').lower(),
-        'lastRequestTime': lambda x: x['lastRequestTime'] if x['lastRequestTime'] else datetime.min,
-        'requestCount': lambda x: x['requestCount'] or 0,
-    }
-    
-    if sort_by in sort_key_map:
-        enriched_clients.sort(
-            key=sort_key_map[sort_by],
-            reverse=(sort_order == 'desc')
-        )
-    
-    total_clients = len(enriched_clients)
-    total_pages = (total_clients + per_page - 1) // per_page if total_clients > 0 else 1
-    start_idx = (page - 1) * per_page
-    end_idx = start_idx + per_page
-    paginated_clients = enriched_clients[start_idx:end_idx]
+        })
     
     return render_template(
         'clients.html',
-        clients=paginated_clients,
+        clients=enriched_clients,
         page=page,
         per_page=per_page,
         total_pages=total_pages,
@@ -570,7 +626,7 @@ def config():
     """Configuration display (read-only). Real config comes from command line."""
     running_config = {
         'db_type': current_app.config.get('db_type', 'sqlite'),
-        'db_name': current_app.config.get('db_name', 'Unknown'),
+        'db_name': redact_db_password(current_app.config.get('db_name', 'Unknown')),
         'web_port': current_app.config.get('web_port', 8080),
         'web_host': current_app.config.get('web_host', '127.0.0.1'),
     }

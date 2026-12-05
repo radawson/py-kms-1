@@ -6,8 +6,13 @@
 <div class="space-y-6">
     <h1 class="text-2xl md:text-3xl font-bold text-gray-900 dark:text-white">Dashboard</h1>
 
-    <!-- Statistics Cards -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <!-- Statistics Cards with data attributes for JS -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
+         id="stats-container"
+         data-total="{{ stats.total_clients }}"
+         data-active="{{ stats.active_clients }}"
+         data-windows="{{ stats.windows_clients }}"
+         data-office="{{ stats.office_clients }}">
         <div class="stat-card stat-card-blue">
             <p class="stat-card-title">Total Clients</p>
             <p class="stat-card-value" id="stat-total">{{ stats.total_clients }}</p>
@@ -51,8 +56,7 @@
     </div>
 
     <!-- Unknown Activation Attempts -->
-    {% if unknown_activations %}
-    <div class="panel">
+    <div class="panel" id="notifications-panel" data-csrf="{{ csrf_token() }}">
         <div class="panel-header">
             <h2 class="panel-title">Unknown Activation Attempts</h2>
         </div>
@@ -67,7 +71,7 @@
                             <th scope="col">Actions</th>
                         </tr>
                     </thead>
-                    <tbody>
+                    <tbody id="notifications-body">
                         {% for activation in unknown_activations %}
                         <tr data-id="{{ activation.id }}">
                             <td>{{ activation.timestamp|format_datetime }}</td>
@@ -79,13 +83,16 @@
                                 </button>
                             </td>
                         </tr>
+                        {% else %}
+                        <tr id="no-notifications-row">
+                            <td colspan="4" class="text-center py-4 text-muted">No unknown activation attempts.</td>
+                        </tr>
                         {% endfor %}
                     </tbody>
                 </table>
             </div>
         </div>
     </div>
-    {% endif %}
 
     <!-- Recent Activations -->
     <div class="panel">
@@ -130,19 +137,9 @@
         </div>
     </div>
 </div>
-
-<input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
 {% endblock %}
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/chart.umd.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
-<script>
-    window.dashboardData = {
-        windows: {{ stats.windows_clients }},
-        office: {{ stats.office_clients }},
-        active: {{ stats.active_clients }},
-        total: {{ stats.total_clients }}
-    };
-</script>
 {% endblock %}

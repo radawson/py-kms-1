@@ -194,7 +194,7 @@
 
   /* Code blocks */
   .code-block {
-    @apply bg-gray-900 dark:bg-black text-gray-100 rounded-lg p-4 font-mono text-sm overflow-x-auto border border-gray-700;
+    @apply bg-gray-900 dark:bg-black text-gray-100 rounded-lg p-4 font-mono text-sm overflow-x-auto border border-gray-700 whitespace-pre-wrap;
   }
 
   /* Theme toggle button */

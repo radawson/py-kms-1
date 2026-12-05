@@ -19,7 +19,7 @@ class TestProductLookup(unittest.TestCase):
     
     def setUp(self):
         """Set up test fixtures."""
-        # Mock KmsDataBase
+        # Mock KmsDataBase structure as returned by kmsDB2Dict
         self.mock_kmsdb = {
             'appItems': {
                 '55c92734-d682-4d71-983e-d6ec3f16059f': {
@@ -45,11 +45,17 @@ class TestProductLookup(unittest.TestCase):
                 }
             }
         }
+        
+        # Reset the global cache and indexes before each test
+        import pykms_WebGui
+        pykms_WebGui._kms_db_cache = None
+        pykms_WebGui._app_id_index = {}
+        pykms_WebGui._sku_id_index = {}
     
-    @patch('pykms_WebGui.get_kms_db')
-    def test_is_windows_app(self, mock_get_db):
+    @patch('pykms_WebGui.kmsDB2Dict')
+    def test_is_windows_app(self, mock_kmsdb2dict):
         """Test Windows app detection."""
-        mock_get_db.return_value = self.mock_kmsdb
+        mock_kmsdb2dict.return_value = self.mock_kmsdb
         from pykms_WebGui import is_windows_app
         
         self.assertTrue(is_windows_app('55c92734-d682-4d71-983e-d6ec3f16059f'))
@@ -57,20 +63,20 @@ class TestProductLookup(unittest.TestCase):
         self.assertFalse(is_windows_app(None))
         self.assertFalse(is_windows_app(''))
     
-    @patch('pykms_WebGui.get_kms_db')
-    def test_is_office_app(self, mock_get_db):
+    @patch('pykms_WebGui.kmsDB2Dict')
+    def test_is_office_app(self, mock_kmsdb2dict):
         """Test Office app detection."""
-        mock_get_db.return_value = self.mock_kmsdb
+        mock_kmsdb2dict.return_value = self.mock_kmsdb
         from pykms_WebGui import is_office_app
         
         self.assertTrue(is_office_app('0ff1ce15-a989-479d-af46-f275c6370663'))
         self.assertFalse(is_office_app('55c92734-d682-4d71-983e-d6ec3f16059f'))
         self.assertFalse(is_office_app(None))
     
-    @patch('pykms_WebGui.get_kms_db')
-    def test_lookup_product_name(self, mock_get_db):
+    @patch('pykms_WebGui.kmsDB2Dict')
+    def test_lookup_product_name(self, mock_kmsdb2dict):
         """Test product name lookup."""
-        mock_get_db.return_value = self.mock_kmsdb
+        mock_kmsdb2dict.return_value = self.mock_kmsdb
         from pykms_WebGui import lookup_product_name
         
         app_name, sku_name = lookup_product_name(
