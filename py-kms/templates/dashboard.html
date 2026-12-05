@@ -74,7 +74,7 @@
                     <tbody id="notifications-body">
                         {% for activation in unknown_activations %}
                         <tr data-id="{{ activation.id }}">
-                            <td>{{ activation.timestamp|format_datetime }}</td>
+                            <td>{{ activation.timestamp|format_datetime(assume_utc=True) }}</td>
                             <td>{{ activation.client_ip }}</td>
                             <td class="font-mono text-xs">{{ activation.sku_id|truncate_guid(16) }}</td>
                             <td>

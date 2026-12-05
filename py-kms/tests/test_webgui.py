@@ -3,9 +3,10 @@
 
 import os
 import sys
+import time
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import Mock, patch, MagicMock
-from datetime import datetime
 
 # Add parent directory to path for imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -110,6 +111,16 @@ class TestTemplateFilters(unittest.TestCase):
         # Test with timestamp
         result = format_datetime_filter(1705315845, show_tz=False)
         self.assertIn('2024-01-15', result)
+
+    def test_format_datetime_assume_utc(self):
+        """Naive UTC timestamps are converted to local time before display."""
+        from pykms_WebGui import format_datetime_filter
+
+        utc_naive = datetime(2024, 6, 1, 15, 0, 0)
+        expected = utc_naive.replace(tzinfo=timezone.utc).astimezone().strftime('%Y-%m-%d %H:%M:%S')
+        self.assertEqual(format_datetime_filter(utc_naive, show_tz=False, assume_utc=True), expected)
+        # Client timestamps stay on the stored wall clock.
+        self.assertEqual(format_datetime_filter(utc_naive, show_tz=False, assume_utc=False), '2024-06-01 15:00:00')
     
     def test_truncate_guid_filter(self):
         """Test GUID truncation."""
@@ -235,6 +246,28 @@ class TestRoutes(unittest.TestCase):
         """Test clients search."""
         response = self.client.get('/clients?search=TEST')
         self.assertEqual(response.status_code, 200)
+
+    def test_clients_search_uses_display_name(self):
+        """Search matches the product name shown in the table, not only the stored column."""
+        client = self.app.config['db'].get_all_clients.return_value[0]
+        client.applicationName = None
+        client.skuName = None
+        with patch('pykms_WebGui.lookup_product_name', return_value=('Office', 'Office LTSC Professional Plus')):
+            hit = self.client.get('/clients?search=Professional%20Plus')
+            miss = self.client.get('/clients?search=does-not-match-xyz')
+        self.assertEqual(hit.status_code, 200)
+        self.assertIn(b'TEST-PC', hit.data)
+        self.assertEqual(miss.status_code, 200)
+        self.assertNotIn(b'TEST-PC', miss.data)
+
+    def test_method_not_allowed_allow_header(self):
+        """405 Allow is a comma-separated method list, not a Python repr."""
+        response = self.client.get('/api/notifications/resolve/1')
+        self.assertEqual(response.status_code, 405)
+        allow = response.headers.get('Allow', '')
+        self.assertNotIn('[', allow)
+        self.assertNotIn("'", allow)
+        self.assertIn('POST', allow)
     
     def test_config_route(self):
         """Test config route returns 200 and is read-only."""
@@ -266,6 +299,85 @@ class TestRoutes(unittest.TestCase):
         data = response.get_json()
         self.assertIn('total_clients', data)
         self.assertIn('active_clients', data)
+
+
+class TestAccessTokenVerification(unittest.TestCase):
+    """Access-token roles are taken only from a JWKS-verified JWT."""
+
+    def setUp(self):
+        from joserfc.jwk import RSAKey
+        import pykms_WebGui
+
+        pykms_WebGui._jwks_cache.clear()
+        self.issuer = 'https://sso.example.com/realms/tog'
+        self.key = RSAKey.generate_key(2048)
+        self.jwks = {'keys': [self.key.as_dict(private=False)]}
+
+    def _token(self, **overrides):
+        from joserfc import jwt
+
+        now = int(time.time())
+        claims = {
+            'iss': self.issuer,
+            'exp': now + 300,
+            'realm_access': {'roles': ['kms-admin']},
+            'resource_access': {'tog-kms': {'roles': ['kms-user']}},
+        }
+        claims.update(overrides)
+        return jwt.encode({'alg': 'RS256'}, claims, self.key)
+
+    def _mock_get(self, jwks_uri=None, jwks=None):
+        jwks_uri = jwks_uri or (self.issuer + '/protocol/openid-connect/certs')
+        jwks = self.jwks if jwks is None else jwks
+
+        def side_effect(url, timeout=5):
+            response = Mock()
+            response.raise_for_status.return_value = None
+            if url.endswith('/.well-known/openid-configuration'):
+                response.json.return_value = {'jwks_uri': jwks_uri}
+            else:
+                response.json.return_value = jwks
+            return response
+
+        return side_effect
+
+    @patch('requests.get')
+    def test_verify_signature_and_roles(self, mock_get):
+        mock_get.side_effect = self._mock_get()
+        from pykms_WebGui import verify_access_token
+
+        claims = verify_access_token(self._token(), self.issuer)
+        self.assertEqual(claims['realm_access']['roles'], ['kms-admin'])
+        self.assertEqual(claims['resource_access']['tog-kms']['roles'], ['kms-user'])
+
+    @patch('requests.get')
+    def test_reject_bad_signature(self, mock_get):
+        mock_get.side_effect = self._mock_get()
+        from joserfc.errors import BadSignatureError
+        from pykms_WebGui import verify_access_token
+
+        token = self._token()
+        token = token[:-6] + 'aaaaaa'
+        with self.assertRaises(BadSignatureError):
+            verify_access_token(token, self.issuer)
+
+    @patch('requests.get')
+    def test_reject_wrong_issuer(self, mock_get):
+        mock_get.side_effect = self._mock_get()
+        from pykms_WebGui import verify_access_token
+
+        with self.assertRaises(Exception):
+            verify_access_token(self._token(iss='https://evil.example/realms/tog'), self.issuer)
+
+    @patch('requests.get')
+    def test_reject_off_host_jwks(self, mock_get):
+        mock_get.side_effect = self._mock_get(jwks_uri='https://evil.example/jwks')
+        from pykms_WebGui import verify_access_token
+
+        with self.assertRaises(ValueError):
+            verify_access_token(self._token(), self.issuer)
+        fetched = [call.args[0] for call in mock_get.call_args_list]
+        self.assertTrue(all('evil.example/jwks' not in url for url in fetched))
 
 
 if __name__ == '__main__':

@@ -24,11 +24,10 @@ Environment Variables:
 
 import os
 import re
-import json
-import base64
+import time
 import logging
 import secrets
-from datetime import datetime
+from datetime import datetime, timezone
 from functools import wraps
 from urllib.parse import urljoin, urlparse
 
@@ -138,6 +137,84 @@ def get_oidc_config():
         'redirect_uri': os.environ.get('PYKMS_OIDC_REDIRECT_URI', ''),
         'required_role': os.environ.get('PYKMS_OIDC_REQUIRED_ROLE', ''),
     }
+
+
+# Issuer -> (fetched_at_monotonic, KeySet). Refreshed on a miss so key rotation works.
+_jwks_cache = {}
+_JWKS_TTL_SECONDS = 3600
+_ACCESS_TOKEN_ALGS = (
+    'RS256', 'RS384', 'RS512',
+    'PS256', 'PS384', 'PS512',
+    'ES256', 'ES384', 'ES512',
+)
+
+
+def _normalize_issuer(issuer):
+    return (issuer or '').rstrip('/')
+
+
+def fetch_jwks(issuer, force=False):
+    """Load the issuer's public signing keys from its OIDC JWKS document."""
+    import requests
+    from joserfc.jwk import KeySet
+
+    issuer = _normalize_issuer(issuer)
+    if not issuer:
+        raise ValueError('OIDC issuer is not configured')
+
+    now = time.monotonic()
+    cached = _jwks_cache.get(issuer)
+    if cached and not force and now - cached[0] < _JWKS_TTL_SECONDS:
+        return cached[1]
+
+    discovery = requests.get(
+        f"{issuer}/.well-known/openid-configuration",
+        timeout=5,
+    )
+    discovery.raise_for_status()
+    jwks_uri = discovery.json().get('jwks_uri')
+    if not jwks_uri:
+        raise ValueError('OIDC discovery document has no jwks_uri')
+
+    issuer_parts = urlparse(issuer)
+    jwks_parts = urlparse(jwks_uri)
+    if jwks_parts.scheme != 'https' or jwks_parts.netloc != issuer_parts.netloc:
+        raise ValueError('jwks_uri is not on the issuer host')
+
+    response = requests.get(jwks_uri, timeout=5)
+    response.raise_for_status()
+    keyset = KeySet.import_key_set(response.json())
+    _jwks_cache[issuer] = (now, keyset)
+    return keyset
+
+
+def verify_access_token(access_token, issuer):
+    """Verify an access token against the issuer JWKS and return its claims.
+
+    The signature is checked with the issuer's published keys. An unverified
+    base64 decode is not accepted. ``iss`` must match the configured issuer
+    and ``exp`` must be present and unexpired.
+    """
+    from joserfc import jwt
+    from joserfc.errors import BadSignatureError, InvalidKeyIdError
+    from joserfc.jwt import JWTClaimsRegistry
+
+    issuer = _normalize_issuer(issuer)
+    if not access_token or str(access_token).count('.') != 2:
+        raise ValueError('Access token is not a JWT')
+
+    keyset = fetch_jwks(issuer)
+    try:
+        token = jwt.decode(access_token, keyset, algorithms=list(_ACCESS_TOKEN_ALGS))
+    except (BadSignatureError, InvalidKeyIdError):
+        keyset = fetch_jwks(issuer, force=True)
+        token = jwt.decode(access_token, keyset, algorithms=list(_ACCESS_TOKEN_ALGS))
+
+    JWTClaimsRegistry(
+        iss={'essential': True, 'value': issuer},
+        exp={'essential': True},
+    ).validate(token.claims)
+    return dict(token.claims)
 
 
 def configure_oauth():
@@ -270,30 +347,43 @@ def redact_db_password(db_name):
 
 
 # Template filters
+def _local_tz_label():
+    """IANA name of the server's local zone, or '' if it cannot be resolved."""
+    try:
+        from tzlocal import get_localzone
+        tz = get_localzone()
+        return getattr(tz, 'key', str(tz))
+    except Exception:
+        return ''
+
+
 @app.template_filter('format_datetime')
-def format_datetime_filter(value, show_tz=True):
+def format_datetime_filter(value, show_tz=True, assume_utc=False):
     """Format datetime objects for display.
-    
-    Note: Timestamps from the database are stored as naive local time via
-    datetime.fromtimestamp() in UnixTimestamp.process_bind_param(). We display
-    them as-is without additional timezone conversion to avoid double-offset.
+
+    Client ``lastRequestTime`` values are naive local wall times: UnixTimestamp
+    stores ``datetime.fromtimestamp()``. Those are printed unchanged so the
+    offset is not applied twice.
+
+    Unknown-activation rows use ``datetime.utcnow()`` and are naive UTC. Pass
+    ``assume_utc=True`` so the clock time is converted to local time before the
+    local zone name is attached.
     """
     if value is None:
         return ''
     try:
         if isinstance(value, (int, float)):
             value = datetime.fromtimestamp(value)
-        # Display as local time without re-applying timezone offset
+        elif assume_utc and isinstance(value, datetime):
+            if value.tzinfo is None:
+                value = value.replace(tzinfo=timezone.utc)
+            value = value.astimezone().replace(tzinfo=None)
+        rendered = value.strftime('%Y-%m-%d %H:%M:%S')
         if show_tz:
-            try:
-                from tzlocal import get_localzone
-                tz = get_localzone()
-                # Format with timezone name but don't convert
-                return value.strftime('%Y-%m-%d %H:%M:%S') + f' {tz.key}'
-            except (ImportError, Exception):
-                return value.strftime('%Y-%m-%d %H:%M:%S')
-        return value.strftime('%Y-%m-%d %H:%M:%S')
-    except (ValueError, AttributeError):
+            label = _local_tz_label()
+            return f'{rendered} {label}' if label else rendered
+        return rendered
+    except (ValueError, AttributeError, OSError):
         return str(value)
 
 
@@ -341,7 +431,11 @@ def not_found(e):
 def method_not_allowed(e):
     if request.is_json or request.path.startswith('/api/'):
         response = jsonify({'error': 'Method not allowed'})
-        response.headers['Allow'] = e.valid_methods if hasattr(e, 'valid_methods') else ''
+        methods = getattr(e, 'valid_methods', None) or []
+        if isinstance(methods, (list, tuple, set)):
+            response.headers['Allow'] = ', '.join(str(method) for method in methods)
+        else:
+            response.headers['Allow'] = str(methods)
         return response, 405
     return render_template('error.html', code=405, message='Method Not Allowed'), 405
 
@@ -396,35 +490,20 @@ def auth_callback():
     try:
         token = keycloak.authorize_access_token()
         userinfo = token.get('userinfo', {})
-        
-        # Extract roles from the access token claims
-        # Keycloak puts realm_access and resource_access in the JWT access token payload,
-        # not in the top-level token response. Decode the JWT to get claims.
-        access_token_claims = {}
-        if 'access_token' in token:
-            access_token_str = token['access_token']
-            try:
-                # JWT format: header.payload.signature
-                # Decode the payload (second part) without verifying
-                # (Keycloak already verified it; we just need to read claims)
-                parts = access_token_str.split('.')
-                if len(parts) >= 2:
-                    # Add padding if needed for base64 decode
-                    payload = parts[1]
-                    padding = 4 - len(payload) % 4
-                    if padding != 4:
-                        payload += '=' * padding
-                    decoded = base64.urlsafe_b64decode(payload)
-                    access_token_claims = json.loads(decoded)
-            except (ValueError, json.JSONDecodeError) as e:
-                loggersrv.warning(f"Failed to decode access token claims: {e}")
+        config = get_oidc_config()
+
+        # Keycloak puts realm_access and resource_access in the access token.
+        # Verify that JWT against the issuer's JWKS before trusting the roles.
+        access_token_claims = verify_access_token(
+            token.get('access_token', ''),
+            config['issuer'],
+        )
         
         # Store user info and tokens in session
         session['user'] = {
             'name': userinfo.get('name', userinfo.get('preferred_username', 'User')),
             'email': userinfo.get('email', ''),
             'sub': userinfo.get('sub', ''),
-            # Get roles from decoded access token claims (Keycloak standard)
             'realm_access': access_token_claims.get('realm_access', {}),
             'resource_access': access_token_claims.get('resource_access', {}),
         }
@@ -544,62 +623,65 @@ def client_list():
     per_page = min(max(per_page, 10), 100)
     
     clients = db.get_all_clients()
-    
-    # Filter first to reduce the set
-    filtered_clients = []
+
+    # Names shown in the table come from the GUID indexes. Resolve them for
+    # every row (O(1) per client) so search and sort match the display.
+    prepared = []
     for client in clients:
-        if search:
-            search_lower = search.lower()
-            # Quick filter without full enrichment
+        app_name, sku_name = lookup_product_name(client.applicationId, client.skuId)
+        display_app = app_name or client.applicationName or ''
+        display_sku = sku_name or client.skuName or ''
+        prepared.append((client, display_app, display_sku))
+
+    if search:
+        search_lower = search.lower()
+        matched = []
+        for client, display_app, display_sku in prepared:
             searchable = ' '.join(filter(None, [
                 client.machineName,
-                client.applicationName,
-                client.skuName,
+                display_app,
+                display_sku,
                 getattr(client, 'ipAddress', ''),
                 client.licenseStatus
             ])).lower()
-            if search_lower not in searchable:
-                continue
-        filtered_clients.append(client)
-    
-    # Sort
+            if search_lower in searchable:
+                matched.append((client, display_app, display_sku))
+        prepared = matched
+
     sort_key_map = {
-        'machineName': lambda x: (x.machineName or '').lower(),
-        'applicationName': lambda x: (x.applicationName or '').lower(),
-        'skuName': lambda x: (x.skuName or '').lower(),
-        'licenseStatus': lambda x: (x.licenseStatus or '').lower(),
-        'lastRequestTime': lambda x: x.lastRequestTime if x.lastRequestTime else datetime.min,
-        'requestCount': lambda x: x.requestCount or 0,
+        'machineName': lambda row: (row[0].machineName or '').lower(),
+        'applicationName': lambda row: row[1].lower(),
+        'skuName': lambda row: row[2].lower(),
+        'licenseStatus': lambda row: (row[0].licenseStatus or '').lower(),
+        'lastRequestTime': lambda row: row[0].lastRequestTime if row[0].lastRequestTime else datetime.min,
+        'requestCount': lambda row: row[0].requestCount or 0,
     }
-    
+
     if sort_by in sort_key_map:
-        filtered_clients.sort(
+        prepared.sort(
             key=sort_key_map[sort_by],
             reverse=(sort_order == 'desc')
         )
-    
-    total_clients = len(filtered_clients)
+
+    total_clients = len(prepared)
     total_pages = (total_clients + per_page - 1) // per_page if total_clients > 0 else 1
-    
+
     # Clamp page to valid range
     page = max(1, min(page, total_pages))
-    
+
     start_idx = (page - 1) * per_page
     end_idx = start_idx + per_page
-    paginated_clients = filtered_clients[start_idx:end_idx]
-    
-    # Enrich only the paginated subset
+
     enriched_clients = []
-    for client in paginated_clients:
-        app_name, sku_name = lookup_product_name(client.applicationId, client.skuId)
+    for client, display_app, display_sku in prepared[start_idx:end_idx]:
         enriched_clients.append({
             'id': client.id,
             'machineName': client.machineName or '',
             'clientMachineId': client.clientMachineId or '',
             'applicationId': client.applicationId or '',
-            'applicationName': app_name or client.applicationName or '',
+            'applicationName': display_app,
             'skuId': client.skuId or '',
-            'skuName': sku_name or client.skuName or '',
+            'skuName': display_sku,
             'licenseStatus': client.licenseStatus or '',
             'lastRequestTime': client.lastRequestTime,
             'requestCount': client.requestCount or 0,
@@ -715,7 +797,7 @@ def get_notifications():
         return jsonify({
             'notifications': [{
                 'id': n.id,
-                'timestamp': format_datetime_filter(n.timestamp),
+                'timestamp': format_datetime_filter(n.timestamp, assume_utc=True),
                 'client_ip': n.client_ip,
                 'sku_id': n.sku_id
             } for n in notifications]

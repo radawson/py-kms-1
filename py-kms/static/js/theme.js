@@ -67,4 +67,14 @@
       });
     }
   };
+
+  // The script runs from <head>, before the toggle markup exists.
+  function syncThemeControl() {
+    window.ThemeManager.updateUI();
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', syncThemeControl);
+  } else {
+    syncThemeControl();
+  }
 })();
