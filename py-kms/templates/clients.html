@@ -3,82 +3,230 @@
 {% block title %}Clients{% endblock %}
 
 {% block content %}
-<h1 class="mb-4">Client Management</h1>
+<div class="space-y-6">
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <h1 class="text-2xl md:text-3xl font-bold text-gray-900 dark:text-white">Client Management</h1>
+        <div class="text-sm text-muted">
+            {{ total_clients }} total clients
+        </div>
+    </div>
 
-<div class="card">
-    <div class="card-body">
-        <div class="table-responsive">
-            <table class="table table-striped" id="clientsTable">
-                <thead>
-                    <tr>
-                        <th>Machine Name</th>
-                        <th>Machine ID</th>
-                        <th>Application</th>
-                        <th>SKU</th>
-                        <th>Status</th>
-                        <th>Last Request</th>
-                        <th>Request Count</th>
-                        <th>KMS ePID</th>
+    <!-- Search and filters -->
+    <div class="panel">
+        <div class="panel-body">
+            <form method="get" class="flex flex-col sm:flex-row gap-4">
+                <div class="flex-1">
+                    <label for="search" class="sr-only">Search clients</label>
+                    <div class="relative">
+                        <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                            <i class="fas fa-search text-gray-400" aria-hidden="true"></i>
+                        </div>
+                        <input type="text" name="search" id="search" value="{{ search }}" 
+                               placeholder="Search by name, product, IP, or status..."
+                               class="form-input pl-10">
+                    </div>
+                </div>
+                <div class="flex gap-2">
+                    <label for="per_page" class="sr-only">Items per page</label>
+                    <select name="per_page" id="per_page" class="form-select w-24">
+                        <option value="10" {% if per_page == 10 %}selected{% endif %}>10</option>
+                        <option value="25" {% if per_page == 25 %}selected{% endif %}>25</option>
+                        <option value="50" {% if per_page == 50 %}selected{% endif %}>50</option>
+                        <option value="100" {% if per_page == 100 %}selected{% endif %}>100</option>
+                    </select>
+                    <button type="submit" class="btn btn-primary">
+                        <i class="fas fa-filter mr-2" aria-hidden="true"></i>
+                        Filter
+                    </button>
+                </div>
+                <input type="hidden" name="sort" value="{{ sort_by }}">
+                <input type="hidden" name="order" value="{{ sort_order }}">
+            </form>
+        </div>
+    </div>
 
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for client in clients %}
-                    <tr>
-                        <td>{{ client.machineName }}</td>
-                        <td>{{ client.clientMachineId }}</td>
-                        <td>
-                            {{ client.applicationName }}<br>
-                            <small class="text-muted">({{ client.applicationId }})</small>
-                        </td>
-                        <td>
-                            {{ client.skuName }}<br>
-                            <small class="text-muted">({{ client.skuId }})</small>
-                        </td>
-                        <td>
-                            <span class="badge {% if client.licenseStatus == 'Activated' or client.licenseStatus == 'Licensed' %}bg-success{% else %}bg-warning{% endif %}">
-                                {{ client.licenseStatus }}
-                            </span>
-                        </td>
-                        <td>{{ client.lastRequestTime.strftime('%Y-%m-%d %H:%M:%S') }}
-                            <br>
-                            <small class="text-muted">({{ client.ipAddress }})</small>
-                        </td>
-                        <td>{{ client.requestCount }}</td>
-                        <td>{{ client.kmsEpid }}</td>
-
-                    </tr>
+    <!-- Clients table -->
+    <div class="panel">
+        <div class="panel-body p-0">
+            <div class="overflow-x-auto">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">
+                                <a href="?sort=machineName&amp;order={% if sort_by == 'machineName' and sort_order == 'asc' %}desc{% else %}asc{% endif %}&amp;search={{ search|urlencode }}&amp;per_page={{ per_page }}" 
+                                   class="flex items-center hover:text-tog-primary">
+                                    Machine
+                                    {% if sort_by == 'machineName' %}
+                                    <i class="fas fa-sort-{{ 'up' if sort_order == 'asc' else 'down' }} ml-1" aria-hidden="true"></i>
+                                    {% endif %}
+                                </a>
+                            </th>
+                            <th scope="col">
+                                <a href="?sort=skuName&amp;order={% if sort_by == 'skuName' and sort_order == 'asc' %}desc{% else %}asc{% endif %}&amp;search={{ search|urlencode }}&amp;per_page={{ per_page }}"
+                                   class="flex items-center hover:text-tog-primary">
+                                    Product
+                                    {% if sort_by == 'skuName' %}
+                                    <i class="fas fa-sort-{{ 'up' if sort_order == 'asc' else 'down' }} ml-1" aria-hidden="true"></i>
+                                    {% endif %}
+                                </a>
+                            </th>
+                            <th scope="col">
+                                <a href="?sort=licenseStatus&amp;order={% if sort_by == 'licenseStatus' and sort_order == 'asc' %}desc{% else %}asc{% endif %}&amp;search={{ search|urlencode }}&amp;per_page={{ per_page }}"
+                                   class="flex items-center hover:text-tog-primary">
+                                    Status
+                                    {% if sort_by == 'licenseStatus' %}
+                                    <i class="fas fa-sort-{{ 'up' if sort_order == 'asc' else 'down' }} ml-1" aria-hidden="true"></i>
+                                    {% endif %}
+                                </a>
+                            </th>
+                            <th scope="col">
+                                <a href="?sort=lastRequestTime&amp;order={% if sort_by == 'lastRequestTime' and sort_order == 'asc' %}desc{% else %}asc{% endif %}&amp;search={{ search|urlencode }}&amp;per_page={{ per_page }}"
+                                   class="flex items-center hover:text-tog-primary">
+                                    Last Request
+                                    {% if sort_by == 'lastRequestTime' %}
+                                    <i class="fas fa-sort-{{ 'up' if sort_order == 'asc' else 'down' }} ml-1" aria-hidden="true"></i>
+                                    {% endif %}
+                                </a>
+                            </th>
+                            <th scope="col">
+                                <a href="?sort=requestCount&amp;order={% if sort_by == 'requestCount' and sort_order == 'asc' %}desc{% else %}asc{% endif %}&amp;search={{ search|urlencode }}&amp;per_page={{ per_page }}"
+                                   class="flex items-center hover:text-tog-primary">
+                                    Requests
+                                    {% if sort_by == 'requestCount' %}
+                                    <i class="fas fa-sort-{{ 'up' if sort_order == 'asc' else 'down' }} ml-1" aria-hidden="true"></i>
+                                    {% endif %}
+                                </a>
+                            </th>
+                            <th scope="col" class="hidden xl:table-cell">Details</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for client in clients %}
+                        <tr>
+                            <td>
+                                <div class="font-medium">{{ client.machineName or 'Unknown' }}</div>
+                                {% if client.ipAddress %}
+                                <div class="text-xs text-muted">{{ client.ipAddress }}</div>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <div>{{ client.skuName or 'Unknown' }}</div>
+                                <div class="text-xs text-muted">{{ client.applicationName }}</div>
+                            </td>
+                            <td>
+                                <span class="badge {% if client.licenseStatus == 'Activated' %}badge-success{% else %}badge-warning{% endif %}">
+                                    {{ client.licenseStatus }}
+                                </span>
+                            </td>
+                            <td>
+                                <div>{{ client.lastRequestTime|format_datetime }}</div>
+                            </td>
+                            <td class="text-center">{{ client.requestCount }}</td>
+                            <td class="hidden xl:table-cell">
+                                <button type="button" class="btn btn-sm btn-secondary details-btn" 
+                                        data-machine-id="{{ client.clientMachineId }}"
+                                        data-sku-id="{{ client.skuId }}"
+                                        data-epid="{{ client.kmsEpid }}">
+                                    <i class="fas fa-info-circle" aria-hidden="true"></i>
+                                    <span class="sr-only">View details</span>
+                                </button>
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="6" class="text-center py-8 text-muted">
+                                {% if search %}
+                                No clients match your search.
+                                {% else %}
+                                No clients found.
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        
+        <!-- Pagination -->
+        {% if total_pages > 1 %}
+        <div class="panel-body border-t border-gray-200 dark:border-gray-700">
+            <nav class="flex flex-col sm:flex-row items-center justify-between gap-4" aria-label="Pagination">
+                <div class="text-sm text-muted">
+                    Showing {{ ((page - 1) * per_page) + 1 }} to {{ [page * per_page, total_clients]|min }} of {{ total_clients }}
+                </div>
+                <div class="pagination">
+                    {% if page > 1 %}
+                    <a href="?page=1&amp;search={{ search|urlencode }}&amp;per_page={{ per_page }}&amp;sort={{ sort_by }}&amp;order={{ sort_order }}" 
+                       class="pagination-btn" aria-label="First page">
+                        <i class="fas fa-angle-double-left" aria-hidden="true"></i>
+                    </a>
+                    <a href="?page={{ page - 1 }}&amp;search={{ search|urlencode }}&amp;per_page={{ per_page }}&amp;sort={{ sort_by }}&amp;order={{ sort_order }}" 
+                       class="pagination-btn" aria-label="Previous page">
+                        <i class="fas fa-angle-left" aria-hidden="true"></i>
+                    </a>
+                    {% endif %}
+                    
+                    {% set start_page = [1, page - 2]|max %}
+                    {% set end_page = [total_pages, page + 2]|min %}
+                    
+                    {% for p in range(start_page, end_page + 1) %}
+                    <a href="?page={{ p }}&amp;search={{ search|urlencode }}&amp;per_page={{ per_page }}&amp;sort={{ sort_by }}&amp;order={{ sort_order }}" 
+                       class="pagination-btn {% if p == page %}active{% endif %}"
+                       {% if p == page %}aria-current="page"{% endif %}>
+                        {{ p }}
+                    </a>
                     {% endfor %}
-                </tbody>
-            </table>
+                    
+                    {% if page < total_pages %}
+                    <a href="?page={{ page + 1 }}&amp;search={{ search|urlencode }}&amp;per_page={{ per_page }}&amp;sort={{ sort_by }}&amp;order={{ sort_order }}" 
+                       class="pagination-btn" aria-label="Next page">
+                        <i class="fas fa-angle-right" aria-hidden="true"></i>
+                    </a>
+                    <a href="?page={{ total_pages }}&amp;search={{ search|urlencode }}&amp;per_page={{ per_page }}&amp;sort={{ sort_by }}&amp;order={{ sort_order }}" 
+                       class="pagination-btn" aria-label="Last page">
+                        <i class="fas fa-angle-double-right" aria-hidden="true"></i>
+                    </a>
+                    {% endif %}
+                </div>
+            </nav>
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Details Modal -->
+<div id="details-modal" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="fixed inset-0 bg-black/50" id="modal-overlay" aria-hidden="true"></div>
+    <div class="fixed inset-0 flex items-center justify-center p-4 pointer-events-none">
+        <div class="bg-white dark:bg-gray-800 rounded-xl shadow-xl max-w-lg w-full max-h-[90vh] overflow-auto pointer-events-auto" role="document">
+            <div class="p-6">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 id="modal-title" class="text-lg font-semibold text-gray-900 dark:text-white">Client Details</h3>
+                    <button id="close-modal" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200" aria-label="Close dialog">
+                        <i class="fas fa-times" aria-hidden="true"></i>
+                    </button>
+                </div>
+                <dl class="space-y-3 text-sm">
+                    <div>
+                        <dt class="text-muted">Machine ID</dt>
+                        <dd id="modal-machine-id" class="font-mono text-xs mt-1 break-all text-gray-900 dark:text-gray-100"></dd>
+                    </div>
+                    <div>
+                        <dt class="text-muted">SKU ID</dt>
+                        <dd id="modal-sku-id" class="font-mono text-xs mt-1 break-all text-gray-900 dark:text-gray-100"></dd>
+                    </div>
+                    <div>
+                        <dt class="text-muted">KMS ePID</dt>
+                        <dd id="modal-epid" class="font-mono text-xs mt-1 break-all text-gray-900 dark:text-gray-100"></dd>
+                    </div>
+                </dl>
+            </div>
         </div>
     </div>
 </div>
 {% endblock %}
 
 {% block scripts %}
-<script>
-document.addEventListener('DOMContentLoaded', function() {
-    // Initialize DataTables for better table functionality
-    $('#clientsTable').DataTable({
-        order: [[5, 'desc']], // Sort by last request time by default
-        pageLength: 25,
-        columns: [
-            null, // Machine Name
-            null, // Machine ID
-            null, // Application
-            null, // SKU
-            null, // Status
-            null, // Last Request
-            { type: 'num' }, // Request Count
-            null,  // KMS ePID
-        ]
-    });
-});
-</script>
-
-<!-- Add DataTables CSS and JS -->
-<link rel="stylesheet" type="text/css" href="https://cdn.datatables.net/1.10.24/css/dataTables.bootstrap5.min.css">
-<script type="text/javascript" src="https://cdn.datatables.net/1.10.24/js/jquery.dataTables.min.js"></script>
-<script type="text/javascript" src="https://cdn.datatables.net/1.10.24/js/dataTables.bootstrap5.min.js"></script>
-{% endblock %} 
+<script src="{{ url_for('static', filename='js/clients.js') }}"></script>
+{% endblock %}

@@ -3,100 +3,74 @@
 {% block title %}Configuration{% endblock %}
 
 {% block content %}
-<h1 class="mb-4">Configuration</h1>
+<div class="space-y-6">
+    <h1 class="text-2xl md:text-3xl font-bold text-gray-900 dark:text-white">Configuration</h1>
 
-<div class="card">
-    <div class="card-body">
-        <form id="configForm" method="POST">
-            <div class="mb-3">
-                <label class="form-label">Database Type</label>
-                <select class="form-select" name="db_type" id="dbType">
-                    <option value="sqlite" {% if config.db_type == 'sqlite' %}selected{% endif %}>SQLite</option>
-                    <option value="mysql" {% if config.db_type == 'mysql' %}selected{% endif %}>MySQL</option>
-                    <option value="postgresql" {% if config.db_type == 'postgresql' %}selected{% endif %}>PostgreSQL</option>
-                </select>
+    <div class="alert alert-info">
+        <div class="flex items-start">
+            <i class="fas fa-info-circle mt-0.5 mr-3 flex-shrink-0" aria-hidden="true"></i>
+            <div>
+                <p class="font-medium">Read-Only View</p>
+                <p class="text-sm mt-1">Configuration is managed via command-line arguments and environment variables. Changes require restarting the service.</p>
             </div>
+        </div>
+    </div>
 
-            <div id="sqliteConfig" class="database-config {% if config.db_type != 'sqlite' %}d-none{% endif %}">
-                <div class="mb-3">
-                    <label class="form-label">SQLite Database Path</label>
-                    <input type="text" class="form-control" name="sqlite_path" value="{{ config.sqlite_path }}">
+    <div class="panel">
+        <div class="panel-header">
+            <h2 class="panel-title">Current Configuration</h2>
+        </div>
+        <div class="panel-body">
+            <dl class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                    <dt class="form-label">Database Type</dt>
+                    <dd class="form-input bg-gray-50 dark:bg-gray-700 cursor-not-allowed">
+                        {{ config.db_type or 'Not configured' }}
+                    </dd>
                 </div>
-            </div>
+                <div>
+                    <dt class="form-label">Database Path/Name</dt>
+                    <dd class="form-input bg-gray-50 dark:bg-gray-700 cursor-not-allowed truncate" title="{{ config.db_name }}">
+                        {{ config.db_name or 'Not configured' }}
+                    </dd>
+                </div>
+                <div>
+                    <dt class="form-label">Web GUI Host</dt>
+                    <dd class="form-input bg-gray-50 dark:bg-gray-700 cursor-not-allowed">
+                        {{ config.web_host or 'Not configured' }}
+                    </dd>
+                </div>
+                <div>
+                    <dt class="form-label">Web GUI Port</dt>
+                    <dd class="form-input bg-gray-50 dark:bg-gray-700 cursor-not-allowed">
+                        {{ config.web_port or 'Not configured' }}
+                    </dd>
+                </div>
+            </dl>
+        </div>
+    </div>
 
-            <div id="dbConfig" class="database-config {% if config.db_type == 'sqlite' %}d-none{% endif %}">
-                <div class="mb-3">
-                    <label class="form-label">Database Host</label>
-                    <input type="text" class="form-control" name="db_host" value="{{ config.db_host }}">
-                </div>
-                <div class="mb-3">
-                    <label class="form-label">Database Name</label>
-                    <input type="text" class="form-control" name="db_name" value="{{ config.db_name }}">
-                </div>
-                <div class="mb-3">
-                    <label class="form-label">Database User</label>
-                    <input type="text" class="form-control" name="db_user" value="{{ config.db_user }}">
-                </div>
-                <div class="mb-3">
-                    <label class="form-label">Database Password</label>
-                    <input type="password" class="form-control" name="db_password" value="{{ config.db_password }}">
-                </div>
-            </div>
+    <div class="panel">
+        <div class="panel-header">
+            <h2 class="panel-title">Service Management</h2>
+        </div>
+        <div class="panel-body space-y-4">
+            <p class="text-sm text-muted">
+                The KMS server runs as a systemd service. Use these commands to manage it:
+            </p>
+            <div class="code-block">
+<span class="text-gray-500"># Check service status</span>
+sudo systemctl status pykms
 
-            <div class="mb-3">
-                <label class="form-label">Web Interface Port</label>
-                <input type="number" class="form-control" name="web_port" value="{{ config.web_port }}">
-            </div>
+<span class="text-gray-500"># Restart the service</span>
+sudo systemctl restart pykms
 
-            <button type="submit" class="btn btn-primary">Save Configuration</button>
-        </form>
+<span class="text-gray-500"># View service logs</span>
+sudo journalctl -u pykms -f
+
+<span class="text-gray-500"># Edit service configuration</span>
+sudo systemctl edit pykms</div>
+        </div>
     </div>
 </div>
 {% endblock %}
-
-{% block scripts %}
-<script>
-document.addEventListener('DOMContentLoaded', function() {
-    const dbType = document.getElementById('dbType');
-    const sqliteConfig = document.getElementById('sqliteConfig');
-    const dbConfig = document.getElementById('dbConfig');
-    const configForm = document.getElementById('configForm');
-
-    // Toggle database configuration sections based on selected type
-    dbType.addEventListener('change', function() {
-        if (this.value === 'sqlite') {
-            sqliteConfig.classList.remove('d-none');
-            dbConfig.classList.add('d-none');
-        } else {
-            sqliteConfig.classList.add('d-none');
-            dbConfig.classList.remove('d-none');
-        }
-    });
-
-    // Handle form submission
-    configForm.addEventListener('submit', function(e) {
-        e.preventDefault();
-        const formData = new FormData(this);
-        
-        fetch('/config', {
-            method: 'POST',
-            body: formData
-        })
-        .then(response => response.json())
-        .then(data => {
-            if (data.status === 'success') {
-                alert('Configuration saved successfully! Restart the server for changes to take effect.');
-                logger.info('Configuration saved successfully! Restart the server for changes to take effect.');
-                location.reload();
-            } else {
-                alert('Error saving configuration');
-            }
-        })
-        .catch(error => {
-            console.error('Error:', error);
-            alert('Error saving configuration');
-        });
-    });
-});
-</script>
-{% endblock %} 

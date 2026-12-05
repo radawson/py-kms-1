@@ -26,7 +26,7 @@ if [[ -f /opt/py-kms/config.yaml && ! -f /opt/py-kms/web-gui-settings.yaml ]]; t
     chmod 0640 /opt/py-kms/web-gui-settings.yaml
 fi
 
-install -o root -g root -m 0644 "$ROOT/resources/kms-server-ubuntu" /lib/systemd/system/kms-server.service
+install -o root -g root -m 0644 "$ROOT/resources/kms-server-ubuntu" /etc/systemd/system/kms-server.service
 install -o root -g root -m 0644 "$ROOT/resources/nginx/pykms.conf" /etc/nginx/sites-available/pykms
 ln -sfn /etc/nginx/sites-available/pykms /etc/nginx/sites-enabled/pykms
 rm -f /etc/nginx/sites-enabled/default

@@ -1,5 +1,5 @@
 # Core dependencies
-cryptography>=51.0.1  # Cryptography library
+cryptography>=51.0.1  # Cryptography library (abi3 wheels)
 Flask>=3.1.3  # Web interface
 SQLAlchemy>=2.1.9  # Database ORM
 PyYAML>=6.0.4
@@ -12,3 +12,6 @@ MarkupSafe>=3.0.4  # String escaping
 packaging>=26.4  # Package version 
 tzlocal>=5.4.5  # Timezone library
 pytz>=2026.6  # Timezone library
+
+# Web GUI authentication (Keycloak OIDC)
+Authlib>=1.9.0  # OAuth/OIDC client (pure Python wheels)
