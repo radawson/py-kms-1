@@ -32,6 +32,33 @@
         }
     }
     
+    var STATUS_VARIANTS = ["badge-success", "badge-warning", "badge-error", "badge-info"];
+
+    function syncModalStatus(row) {
+        if (!modal || !row) return;
+        var srcBadge = row.querySelector(".status-badge");
+        var modalBadge = modal.querySelector(".status-badge");
+        var modalDetail = document.getElementById("modal-status-detail");
+        if (!srcBadge || !modalBadge) return;
+        // Bubbles may have been moved to document.body while open.
+        var srcBubble = document.getElementById(srcBadge.getAttribute("aria-describedby"));
+        var modalBubble = document.getElementById(modalBadge.getAttribute("aria-describedby"));
+        var srcText = srcBubble ? srcBubble.querySelector(".status-tip-text") : null;
+        var modalText = modalBubble ? modalBubble.querySelector(".status-tip-text") : null;
+
+        modalBadge.textContent = srcBadge.textContent.trim();
+        if (modalText && srcText) modalText.textContent = srcText.textContent.trim();
+        if (modalDetail && srcBubble) {
+            modalDetail.textContent = srcBubble.textContent.replace(/\s+/g, " ").trim();
+        }
+        STATUS_VARIANTS.forEach(function(name) {
+            modalBadge.classList.remove(name);
+        });
+        STATUS_VARIANTS.forEach(function(name) {
+            if (srcBadge.classList.contains(name)) modalBadge.classList.add(name);
+        });
+    }
+
     function openModal(data) {
         if (!modal) return;
         
@@ -40,6 +67,7 @@
         document.getElementById("modal-machine-id").textContent = data.machineId || "N/A";
         document.getElementById("modal-sku-id").textContent = data.skuId || "N/A";
         document.getElementById("modal-epid").textContent = data.epid || "N/A";
+        syncModalStatus(data.row);
         
         modal.classList.remove("hidden");
         document.body.style.overflow = "hidden";
@@ -68,7 +96,8 @@
                 openModal({
                     machineId: this.dataset.machineId,
                     skuId: this.dataset.skuId,
-                    epid: this.dataset.epid
+                    epid: this.dataset.epid,
+                    row: this.closest("tr")
                 });
             });
         });
@@ -85,6 +114,7 @@
             if (!modal || modal.classList.contains("hidden")) return;
             
             if (e.key === "Escape") {
+                if (e.defaultPrevented) return;
                 closeModal();
             } else if (e.key === "Tab") {
                 trapFocus(e);

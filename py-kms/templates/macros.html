@@ -1,0 +1,7 @@
+{% macro status_badge(status, tip_id) -%}
+{%- set info = resolve_license_status(status) -%}
+<span class="status-tip">
+    <span class="badge badge-{{ info.variant }} status-badge" tabindex="0" aria-describedby="{{ tip_id }}">{{ info.label }}</span>
+    <span id="{{ tip_id }}" role="tooltip" class="status-tip-bubble"><span class="status-tip-note">{{ license_status_note }}</span> <span class="status-tip-text">{{ info.description }}</span></span>
+</span>
+{%- endmacro %}

@@ -72,9 +72,22 @@
   function syncThemeControl() {
     window.ThemeManager.updateUI();
   }
+  function bindLoginThemeToggle() {
+    var toggle = document.getElementById('theme-toggle-login');
+    if (toggle && window.ThemeManager) {
+      toggle.addEventListener('click', function() {
+        window.ThemeManager.toggle();
+      });
+    }
+  }
+
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', syncThemeControl);
+    document.addEventListener('DOMContentLoaded', function() {
+      syncThemeControl();
+      bindLoginThemeToggle();
+    });
   } else {
     syncThemeControl();
+    bindLoginThemeToggle();
   }
 })();

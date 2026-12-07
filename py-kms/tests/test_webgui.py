@@ -380,5 +380,404 @@ class TestAccessTokenVerification(unittest.TestCase):
         self.assertTrue(all('evil.example/jwks' not in url for url in fetched))
 
 
+class TestLicenseStatusDescriptions(unittest.TestCase):
+    """Tooltip copy is one dict, keyed by the labels py-kms actually stores."""
+
+    def test_keys_match_protocol_map(self):
+        from pykms_Base import kmsBase
+        from pykms_WebGui import LICENSE_STATUS_DESCRIPTIONS
+
+        stored = set(kmsBase.licenseStates.values())
+        self.assertEqual(set(LICENSE_STATUS_DESCRIPTIONS) - {'Unknown'}, stored)
+        self.assertIn('Unknown', LICENSE_STATUS_DESCRIPTIONS)
+
+    def test_every_tooltip_explains_reported_status(self):
+        from pykms_WebGui import (
+            LICENSE_STATUS_DESCRIPTIONS,
+            LICENSE_STATUS_NOTE,
+            LICENSE_STATUS_HELP,
+            resolve_license_status,
+        )
+
+        self.assertTrue(LICENSE_STATUS_NOTE.startswith('Status reported by the client'))
+        self.assertIn(LICENSE_STATUS_NOTE, LICENSE_STATUS_HELP)
+        self.assertIn('Office clients commonly report Grace Period', LICENSE_STATUS_HELP)
+        self.assertIn('not the result of the activation', LICENSE_STATUS_HELP)
+
+        variants = {'success', 'warning', 'error', 'info'}
+        seen = set()
+        for label in LICENSE_STATUS_DESCRIPTIONS:
+            info = resolve_license_status(label)
+            self.assertEqual(info['label'], label)
+            self.assertIn(info['variant'], variants)
+            self.assertTrue(info['description'].strip())
+            self.assertTrue(info['tooltip'].startswith(LICENSE_STATUS_NOTE + ' '))
+            self.assertIn(info['description'], info['tooltip'])
+            self.assertNotIn(info['description'], seen)
+            seen.add(info['description'])
+
+        grace = resolve_license_status('Grace Period')
+        self.assertIn('out-of-box grace', grace['description'])
+        self.assertIn('Office clients commonly report Grace Period', grace['description'])
+
+        activated = resolve_license_status('Activated')
+        self.assertEqual(activated['variant'], 'success')
+        self.assertIn('already licensed', activated['description'])
+
+    def test_unknown_and_blank_fall_back(self):
+        from pykms_WebGui import LICENSE_STATUS_DESCRIPTIONS, resolve_license_status
+
+        unknown = resolve_license_status('Not A Real Status')
+        self.assertEqual(unknown['label'], 'Not A Real Status')
+        self.assertEqual(unknown['description'], LICENSE_STATUS_DESCRIPTIONS['Unknown']['description'])
+        self.assertEqual(unknown['variant'], LICENSE_STATUS_DESCRIPTIONS['Unknown']['variant'])
+
+        blank = resolve_license_status('   ')
+        self.assertEqual(blank['label'], 'Unknown')
+        self.assertEqual(blank['description'], unknown['description'])
+        self.assertEqual(resolve_license_status(None)['label'], 'Unknown')
+
+    def test_catalog_matches_dict(self):
+        from pykms_WebGui import (
+            LICENSE_STATUS_DESCRIPTIONS,
+            license_status_catalog,
+            resolve_license_status,
+        )
+
+        catalog = license_status_catalog()
+        self.assertEqual(set(catalog), set(LICENSE_STATUS_DESCRIPTIONS))
+        for label, entry in catalog.items():
+            info = resolve_license_status(label)
+            self.assertEqual(entry['tooltip'], info['tooltip'])
+            self.assertEqual(entry['description'], info['description'])
+            self.assertEqual(entry['variant'], info['variant'])
+
+
+class TestLicenseStatusTooltips(unittest.TestCase):
+    """Rendered pages and JSON expose the same status copy."""
+
+    def setUp(self):
+        os.environ['PYKMS_AUTH_DISABLED'] = 'true'
+        from pykms_WebGui import app
+
+        self.mock_client = Mock()
+        self.mock_client.id = 1
+        self.mock_client.machineName = 'TEST-PC'
+        self.mock_client.clientMachineId = 'test-machine-id'
+        self.mock_client.applicationId = '55c92734-d682-4d71-983e-d6ec3f16059f'
+        self.mock_client.applicationName = 'Windows'
+        self.mock_client.skuId = 'test-sku'
+        self.mock_client.skuName = 'Windows 10 Enterprise'
+        self.mock_client.licenseStatus = 'Grace Period'
+        self.mock_client.lastRequestTime = datetime.now()
+        self.mock_client.requestCount = 2
+        self.mock_client.kmsEpid = 'test-epid'
+        self.mock_client.ipAddress = '192.168.1.100'
+
+        mock_db = Mock()
+        mock_db.get_all_clients.return_value = [self.mock_client]
+        mock_db.get_unknown_activations.return_value = []
+
+        app.config['TESTING'] = True
+        app.config['db'] = mock_db
+        app.config['site_name'] = 'Test KMS'
+        self.app = app
+        self.client = app.test_client()
+
+    def test_clients_page_tooltip_and_legend(self):
+        from pykms_WebGui import (
+            LICENSE_STATUS_DESCRIPTIONS,
+            LICENSE_STATUS_HELP,
+            LICENSE_STATUS_NOTE,
+        )
+
+        response = self.client.get('/clients')
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn(LICENSE_STATUS_HELP, html)
+        self.assertIn(LICENSE_STATUS_NOTE, html)
+        self.assertIn('role="tooltip"', html)
+        self.assertIn('aria-describedby="status-tip-c-1"', html)
+        self.assertIn('tabindex="0"', html)
+        self.assertIn('status-tooltip.js', html)
+        self.assertIn(LICENSE_STATUS_DESCRIPTIONS['Grace Period']['description'], html)
+        self.assertIn('badge-warning', html)
+        self.assertIn('Status legend', html)
+        for label, entry in LICENSE_STATUS_DESCRIPTIONS.items():
+            self.assertIn(label, html)
+            self.assertIn(entry['description'], html)
+
+    def test_clients_unknown_status_keeps_raw_label(self):
+        from pykms_WebGui import LICENSE_STATUS_DESCRIPTIONS, LICENSE_STATUS_NOTE
+
+        self.mock_client.licenseStatus = 'NotAStatus'
+        response = self.client.get('/clients?search=NotAStatus')
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn('TEST-PC', html)
+        self.assertIn('aria-describedby="status-tip-c-1">NotAStatus</span>', html)
+        bubble = html.split('id="status-tip-c-1"', 1)[1][:900]
+        self.assertIn(LICENSE_STATUS_DESCRIPTIONS['Unknown']['description'], bubble)
+        self.assertIn(LICENSE_STATUS_NOTE, bubble)
+
+    def test_dashboard_tooltip(self):
+        from pykms_WebGui import LICENSE_STATUS_DESCRIPTIONS, LICENSE_STATUS_HELP, LICENSE_STATUS_NOTE
+
+        response = self.client.get('/')
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn('aria-describedby="status-tip-d-1"', html)
+        self.assertIn('role="tooltip"', html)
+        self.assertIn(LICENSE_STATUS_NOTE, html)
+        self.assertIn(LICENSE_STATUS_HELP, html)
+        self.assertIn(LICENSE_STATUS_DESCRIPTIONS['Grace Period']['description'], html)
+        self.assertNotIn('status-tip-modal', html)
+
+    def test_api_stats_includes_same_copy(self):
+        from pykms_WebGui import license_status_catalog
+
+        response = self.client.get('/api/stats')
+        self.assertEqual(response.status_code, 200)
+        data = response.get_json()
+        self.assertEqual(data['license_statuses'], license_status_catalog())
+        self.assertIn('before this server responded.', data['license_statuses']['Activated']['tooltip'])
+
+
+class TestRoleDenialLogout(unittest.TestCase):
+    """A missing OIDC role signs the user out instead of trapping them."""
+
+    ISSUER = 'https://sso.example.com/realms/tog'
+    CLIENT_ID = 'tog-kms'
+    REDIRECT = 'https://kms.example.com'
+    END_SESSION = ISSUER + '/protocol/openid-connect/logout'
+    ID_TOKEN = 'header.payload.sig'
+    _ENV_KEYS = (
+        'PYKMS_AUTH_DISABLED',
+        'PYKMS_OIDC_ISSUER',
+        'PYKMS_OIDC_CLIENT_ID',
+        'PYKMS_OIDC_CLIENT_SECRET',
+        'PYKMS_OIDC_REDIRECT_URI',
+        'PYKMS_OIDC_REQUIRED_ROLE',
+    )
+
+    def setUp(self):
+        self._saved_env = {key: os.environ.get(key) for key in self._ENV_KEYS}
+        os.environ['PYKMS_AUTH_DISABLED'] = 'false'
+        os.environ['PYKMS_OIDC_ISSUER'] = self.ISSUER
+        os.environ['PYKMS_OIDC_CLIENT_ID'] = self.CLIENT_ID
+        os.environ['PYKMS_OIDC_CLIENT_SECRET'] = 'secret'
+        os.environ['PYKMS_OIDC_REDIRECT_URI'] = self.REDIRECT
+        os.environ['PYKMS_OIDC_REQUIRED_ROLE'] = 'kms-admin'
+
+        from pykms_WebGui import app
+        app.config['TESTING'] = True
+        app.config['db'] = Mock()
+        app.config['site_name'] = 'Test KMS'
+        self.app = app
+        self.client = app.test_client()
+
+    def tearDown(self):
+        for key, value in self._saved_env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def _seed_session(self, roles=None, id_token=None):
+        with self.client.session_transaction() as sess:
+            sess['user'] = {
+                'name': 'Nope',
+                'email': 'nope@example.com',
+                'sub': 'user-1',
+                'realm_access': {'roles': list(roles or [])},
+                'resource_access': {'tog-kms': {'roles': []}},
+            }
+            sess['id_token'] = self.ID_TOKEN if id_token is None else id_token
+            sess['_csrf_token'] = 'stale-token'
+            sess.permanent = True
+
+    def _discovery(self, mock_get, endpoint=None):
+        response = Mock()
+        response.raise_for_status.return_value = None
+        response.json.return_value = {
+            'end_session_endpoint': self.END_SESSION if endpoint is None else endpoint,
+        }
+        mock_get.return_value = response
+        return mock_get
+
+    def _end_session_hrefs(self, html):
+        from html import unescape
+        import re
+        from urllib.parse import parse_qs, urlparse
+
+        hrefs = [
+            unescape(match)
+            for match in re.findall(r'href="([^"]+)"', html)
+            if 'logout' in unescape(match) or 'end_session' in unescape(match)
+        ]
+        parsed = []
+        for href in hrefs:
+            parts = urlparse(href)
+            parsed.append((href, parse_qs(parts.query)))
+        return parsed
+
+    @patch('requests.get')
+    def test_denied_page_clears_session_and_links_end_session(self, mock_get):
+        self._discovery(mock_get)
+        self._seed_session(roles=['someone-else'])
+
+        response = self.client.get('/')
+
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn('Location', response.headers)
+        with self.client.session_transaction() as sess:
+            self.assertNotIn('user', sess)
+            self.assertNotIn('id_token', sess)
+            self.assertNotIn('_csrf_token', sess)
+
+        html = response.get_data(as_text=True)
+        self.assertNotIn('http-equiv="refresh"', html.lower())
+        self.assertIn('You have been signed out', html)
+        self.assertIn('Sign in again', html)
+        self.assertIn('Sign in as a different user', html)
+        self.assertIn('theme.js', html)
+        self.assertIn('dark:text-white', html)
+
+        links = self._end_session_hrefs(html)
+        self.assertGreaterEqual(len(links), 2)
+        self.assertEqual(links[0][0], links[1][0])
+        query = links[0][1]
+        self.assertEqual(query['id_token_hint'], [self.ID_TOKEN])
+        self.assertEqual(query['client_id'], [self.CLIENT_ID])
+        self.assertEqual(query['post_logout_redirect_uri'], [self.REDIRECT + '/login'])
+        self.assertTrue(links[0][0].startswith(self.END_SESSION + '?'))
+        mock_get.assert_called()
+        self.assertIn('/.well-known/openid-configuration', mock_get.call_args.args[0])
+
+    @patch('requests.get')
+    def test_denial_does_not_loop_into_login(self, mock_get):
+        """The next request is logged out, and /login waits for the user to choose."""
+        self._discovery(mock_get)
+        self._seed_session()
+
+        denied = self.client.get('/')
+        self.assertEqual(denied.status_code, 403)
+
+        again = self.client.get('/')
+        self.assertEqual(again.status_code, 302)
+        self.assertIn('/login', again.headers['Location'])
+
+        login = self.client.get('/login', follow_redirects=False)
+        self.assertEqual(login.status_code, 200)
+        self.assertNotIn(self.ISSUER, login.headers.get('Location', ''))
+        body = login.get_data(as_text=True)
+        self.assertIn('Sign in with SSO', body)
+        self.assertIn('/auth/login', body)
+        self.assertNotIn(self.ISSUER, body)
+
+    @patch('requests.get')
+    def test_callback_denial_clears_session_without_redirect(self, mock_get):
+        from pykms_WebGui import oauth
+
+        self._discovery(mock_get)
+        keycloak = Mock()
+        keycloak.authorize_access_token.return_value = {
+            'userinfo': {'name': 'Nope', 'email': 'nope@example.com', 'sub': 'user-1'},
+            'access_token': 'access-token',
+            'id_token': self.ID_TOKEN,
+        }
+        with patch.object(oauth, 'keycloak', keycloak, create=True), \
+                patch('pykms_WebGui.verify_access_token', return_value={
+                    'realm_access': {'roles': []},
+                    'resource_access': {},
+                }):
+            response = self.client.get('/auth/callback')
+
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn('Location', response.headers)
+        with self.client.session_transaction() as sess:
+            self.assertNotIn('user', sess)
+            self.assertNotIn('id_token', sess)
+        html = response.get_data(as_text=True)
+        query = self._end_session_hrefs(html)[0][1]
+        self.assertEqual(query['id_token_hint'], [self.ID_TOKEN])
+        self.assertEqual(query['post_logout_redirect_uri'], [self.REDIRECT + '/login'])
+
+    @patch('requests.get')
+    def test_callback_with_role_keeps_the_session(self, mock_get):
+        from pykms_WebGui import oauth
+
+        self._discovery(mock_get)
+        keycloak = Mock()
+        keycloak.authorize_access_token.return_value = {
+            'userinfo': {'name': 'Admin', 'email': 'admin@example.com', 'sub': 'user-2'},
+            'access_token': 'access-token',
+            'id_token': self.ID_TOKEN,
+        }
+        with patch.object(oauth, 'keycloak', keycloak, create=True), \
+                patch('pykms_WebGui.verify_access_token', return_value={
+                    'realm_access': {'roles': ['kms-admin']},
+                    'resource_access': {},
+                }):
+            response = self.client.get('/auth/callback')
+
+        self.assertEqual(response.status_code, 302)
+        self.assertNotIn('logout', response.headers['Location'])
+        with self.client.session_transaction() as sess:
+            self.assertEqual(sess['user']['name'], 'Admin')
+            self.assertEqual(sess['id_token'], self.ID_TOKEN)
+
+    @patch('requests.get')
+    def test_api_denial_clears_session(self, mock_get):
+        self._discovery(mock_get)
+        self._seed_session()
+        response = self.client.get('/api/stats')
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.get_json()['error'], 'Insufficient permissions')
+        with self.client.session_transaction() as sess:
+            self.assertNotIn('user', sess)
+            self.assertNotIn('id_token', sess)
+
+    def test_csrf_forbidden_does_not_sign_the_user_out(self):
+        self._seed_session(roles=['kms-admin'])
+        response = self.client.post('/logout')
+        self.assertEqual(response.status_code, 403)
+        html = response.get_data(as_text=True)
+        self.assertNotIn('You have been signed out', html)
+        self.assertNotIn(self.END_SESSION, html)
+        with self.client.session_transaction() as sess:
+            self.assertEqual(sess.get('id_token'), self.ID_TOKEN)
+            self.assertIn('user', sess)
+
+    @patch('requests.get')
+    def test_end_session_endpoint_from_discovery(self, mock_get):
+        from pykms_WebGui import fetch_end_session_endpoint
+
+        self._discovery(mock_get)
+        self.assertEqual(fetch_end_session_endpoint(self.ISSUER), self.END_SESSION)
+
+        self._discovery(mock_get, endpoint='https://evil.example/logout')
+        fallback = fetch_end_session_endpoint(self.ISSUER)
+        self.assertEqual(fallback, self.ISSUER + '/protocol/openid-connect/logout')
+        self.assertNotIn('evil.example', fallback)
+
+        mock_get.side_effect = OSError('discovery down')
+        self.assertEqual(
+            fetch_end_session_endpoint(self.ISSUER),
+            self.ISSUER + '/protocol/openid-connect/logout',
+        )
+
+    @patch('requests.get')
+    def test_missing_id_token_omits_hint(self, mock_get):
+        self._discovery(mock_get)
+        self._seed_session(id_token='')
+        response = self.client.get('/')
+        self.assertEqual(response.status_code, 403)
+        query = self._end_session_hrefs(response.get_data(as_text=True))[0][1]
+        self.assertNotIn('id_token_hint', query)
+        self.assertEqual(query['client_id'], [self.CLIENT_ID])
+        self.assertEqual(query['post_logout_redirect_uri'], [self.REDIRECT + '/login'])
+
+
 if __name__ == '__main__':
     unittest.main()

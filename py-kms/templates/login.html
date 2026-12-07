@@ -34,7 +34,7 @@
                             Please sign in with your organization account to continue.
                         </p>
                         
-                        <a href="{{ url_for('login') }}" class="btn btn-primary w-full">
+                        <a href="{{ url_for('auth_login') }}" class="btn btn-primary w-full">
                             <i class="fas fa-sign-in-alt mr-2" aria-hidden="true"></i>
                             Sign in with SSO
                         </a>
@@ -50,20 +50,5 @@
             </div>
         </div>
     </div>
-    
-    <script>
-        document.addEventListener('DOMContentLoaded', function() {
-            if (window.ThemeManager) {
-                window.ThemeManager.updateUI();
-            }
-            
-            var toggle = document.getElementById('theme-toggle-login');
-            if (toggle && window.ThemeManager) {
-                toggle.addEventListener('click', function() {
-                    window.ThemeManager.toggle();
-                });
-            }
-        });
-    </script>
 </body>
 </html>

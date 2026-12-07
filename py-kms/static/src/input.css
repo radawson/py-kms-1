@@ -103,6 +103,70 @@
   .badge {
     @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold;
   }
+
+  /* License-status tooltip. The bubble is a sibling of the badge so table
+     overflow can clip the CSS-only fallback; status-tooltip.js lifts an open
+     bubble to document.body (position: fixed) so it is not clipped. */
+  .status-tip {
+    position: relative;
+    display: inline-flex;
+    vertical-align: middle;
+    max-width: 100%;
+  }
+
+  .status-badge {
+    cursor: help;
+    max-width: 100%;
+  }
+
+  .status-badge:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 2px;
+  }
+
+  .status-tip-bubble {
+    position: absolute;
+    z-index: 30;
+    left: 50%;
+    bottom: calc(100% + 0.5rem);
+    transform: translateX(-50%);
+    width: 18rem;
+    max-width: calc(100vw - 1rem);
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.5rem;
+    border: 1px solid #e5e7eb;
+    background: #ffffff;
+    color: #1f2937;
+    font-size: 0.75rem;
+    font-weight: 400;
+    line-height: 1.45;
+    letter-spacing: normal;
+    text-align: left;
+    text-transform: none;
+    white-space: normal;
+    visibility: hidden;
+    opacity: 0;
+    box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.12), 0 4px 6px -4px rgb(0 0 0 / 0.08);
+  }
+
+  .dark .status-tip-bubble {
+    border-color: #4b5563;
+    background: #1f2937;
+    color: #f3f4f6;
+    box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.45), 0 4px 6px -4px rgb(0 0 0 / 0.3);
+  }
+
+  .status-tip-note {
+    display: block;
+    margin-bottom: 0.25rem;
+    font-weight: 600;
+  }
+
+  .status-tip:hover .status-tip-bubble,
+  .status-tip:focus-within .status-tip-bubble {
+    visibility: visible;
+    opacity: 1;
+  }
   
   .badge-success {
     @apply bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200;
@@ -246,6 +310,24 @@
   .error-message {
     @apply text-xl text-gray-600 dark:text-gray-400 mt-4;
   }
+}
+
+/* With JS positioning active, keep the in-cell bubble hidden so it cannot
+   flash inside an overflow container. The open bubble lives on document.body. */
+html.status-tips-ready .status-tip:hover .status-tip-bubble,
+html.status-tips-ready .status-tip:focus-within .status-tip-bubble {
+  visibility: hidden;
+  opacity: 0;
+}
+
+html.status-tips-ready .status-tip-bubble.is-open {
+  position: fixed;
+  left: 0;
+  bottom: auto;
+  transform: none;
+  z-index: 80;
+  visibility: visible;
+  opacity: 1;
 }
 
 /* Utility classes */
