@@ -123,6 +123,135 @@ def is_office_app(app_id):
     return 'office' in display_name
 
 
+# Single source of truth for license-status copy in the web GUI.
+# Keys are the strings py-kms stores, from kmsBase.licenseStates
+# (what the client reported in its request, not the result of this response):
+#   0 Unlicensed
+#   1 Activated          (licenseStatesEnum 'licensed')
+#   2 Grace Period        (initial / OOB grace, 'oobGrace')
+#   3 Out-of-Tolerance Grace Period ('ootGrace')
+#   4 Non-Genuine Grace Period ('nonGenuineGrace')
+#   5 Notifications Mode  ('notification')
+#   6 Extended Grace Period ('extendedGrace')
+# "Unknown" is the GUI fallback for any other stored value, including the
+# falsy fallback in kmsBase.getLicenseStatus().
+LICENSE_STATUS_NOTE = (
+    "Status reported by the client at the time of its request, "
+    "before this server responded."
+)
+
+LICENSE_STATUS_HELP = (
+    LICENSE_STATUS_NOTE
+    + " It is not the result of the activation. "
+    "Office clients commonly report Grace Period on renewal even when they are working normally."
+)
+
+LICENSE_STATUS_DESCRIPTIONS = {
+    "Unlicensed": {
+        "variant": "error",
+        "description": (
+            "The client has no usable license installed. "
+            "Install a volume license key (GVLK) on it so it can activate with this server."
+        ),
+    },
+    "Activated": {
+        "variant": "success",
+        "description": (
+            "The client reported that it was already licensed, so no action is needed. "
+            "A client activated by this request can keep showing its earlier status until it checks in again."
+        ),
+    },
+    "Grace Period": {
+        "variant": "warning",
+        "description": (
+            "This is the initial out-of-box grace period: a volume key is installed and activation has not finished. "
+            "Office clients commonly report Grace Period on renewal even when they are working normally — "
+            "if requests keep succeeding, do nothing; if a Windows client never reports Activated, "
+            "check that it can reach this server and that the client-count threshold has been met."
+        ),
+    },
+    "Out-of-Tolerance Grace Period": {
+        "variant": "warning",
+        "description": (
+            "The client clock is too far from this server, the hardware changed enough to require reactivation, "
+            "or a KMS client has not renewed within 180 days. "
+            "Correct the clock and time sync, then let the client contact this server again."
+        ),
+    },
+    "Non-Genuine Grace Period": {
+        "variant": "error",
+        "description": (
+            "Genuine validation failed, and the client is still inside the non-genuine grace window. "
+            "Renewing against this server will not clear that — check the installation on the client."
+        ),
+    },
+    "Notifications Mode": {
+        "variant": "error",
+        "description": (
+            "Grace has expired. The product still runs, but it shows activation notices and a watermark; "
+            "confirm the client can reach this server and that enough clients have activated, then let it renew."
+        ),
+    },
+    "Extended Grace Period": {
+        "variant": "warning",
+        "description": (
+            "The client is in an extra, time-limited grace period, often after a rearm or a license change. "
+            "Let it renew with this server before the period ends; no action is needed if renewals are succeeding."
+        ),
+    },
+    "Unknown": {
+        "variant": "warning",
+        "description": (
+            "This stored value is not a license status py-kms recognizes. "
+            "Check the server log if you need the raw value the client sent."
+        ),
+    },
+}
+
+
+def resolve_license_status(status):
+    """Label, badge variant, and tooltip text for a stored license status.
+
+    The tooltip always starts with LICENSE_STATUS_NOTE. Descriptions come only
+    from LICENSE_STATUS_DESCRIPTIONS.
+    """
+    raw = (status or "").strip()
+    entry = LICENSE_STATUS_DESCRIPTIONS.get(raw)
+    if entry is None:
+        entry = LICENSE_STATUS_DESCRIPTIONS["Unknown"]
+        label = raw or "Unknown"
+    else:
+        label = raw
+    description = entry["description"]
+    return {
+        "label": label,
+        "variant": entry["variant"],
+        "description": description,
+        "tooltip": LICENSE_STATUS_NOTE + " " + description,
+    }
+
+
+def license_status_catalog():
+    """JSON-serializable copy of every status tooltip, from the same dict."""
+    catalog = {}
+    for label in LICENSE_STATUS_DESCRIPTIONS:
+        info = resolve_license_status(label)
+        catalog[label] = {
+            "variant": info["variant"],
+            "description": info["description"],
+            "tooltip": info["tooltip"],
+        }
+    return catalog
+
+
+app.jinja_env.globals.update(
+    license_status_note=LICENSE_STATUS_NOTE,
+    license_status_help=LICENSE_STATUS_HELP,
+    license_statuses=LICENSE_STATUS_DESCRIPTIONS,
+    resolve_license_status=resolve_license_status,
+)
+
+
 def is_auth_disabled():
     """Check if authentication is disabled (for local development only)."""
     return os.environ.get('PYKMS_AUTH_DISABLED', '').lower() == 'true'
@@ -840,7 +969,8 @@ def get_stats():
             'total_clients': len(clients),
             'active_clients': sum(1 for c in clients if c.licenseStatus == 'Activated'),
             'windows_clients': windows_count,
-            'office_clients': office_count
+            'office_clients': office_count,
+            'license_statuses': license_status_catalog(),
         })
     except Exception as e:
         loggersrv.error(f"Error fetching stats: {e}")

@@ -380,5 +380,168 @@ class TestAccessTokenVerification(unittest.TestCase):
         self.assertTrue(all('evil.example/jwks' not in url for url in fetched))
 
 
+class TestLicenseStatusDescriptions(unittest.TestCase):
+    """Tooltip copy is one dict, keyed by the labels py-kms actually stores."""
+
+    def test_keys_match_protocol_map(self):
+        from pykms_Base import kmsBase
+        from pykms_WebGui import LICENSE_STATUS_DESCRIPTIONS
+
+        stored = set(kmsBase.licenseStates.values())
+        self.assertEqual(set(LICENSE_STATUS_DESCRIPTIONS) - {'Unknown'}, stored)
+        self.assertIn('Unknown', LICENSE_STATUS_DESCRIPTIONS)
+
+    def test_every_tooltip_explains_reported_status(self):
+        from pykms_WebGui import (
+            LICENSE_STATUS_DESCRIPTIONS,
+            LICENSE_STATUS_NOTE,
+            LICENSE_STATUS_HELP,
+            resolve_license_status,
+        )
+
+        self.assertTrue(LICENSE_STATUS_NOTE.startswith('Status reported by the client'))
+        self.assertIn(LICENSE_STATUS_NOTE, LICENSE_STATUS_HELP)
+        self.assertIn('Office clients commonly report Grace Period', LICENSE_STATUS_HELP)
+        self.assertIn('not the result of the activation', LICENSE_STATUS_HELP)
+
+        variants = {'success', 'warning', 'error', 'info'}
+        seen = set()
+        for label in LICENSE_STATUS_DESCRIPTIONS:
+            info = resolve_license_status(label)
+            self.assertEqual(info['label'], label)
+            self.assertIn(info['variant'], variants)
+            self.assertTrue(info['description'].strip())
+            self.assertTrue(info['tooltip'].startswith(LICENSE_STATUS_NOTE + ' '))
+            self.assertIn(info['description'], info['tooltip'])
+            self.assertNotIn(info['description'], seen)
+            seen.add(info['description'])
+
+        grace = resolve_license_status('Grace Period')
+        self.assertIn('out-of-box grace', grace['description'])
+        self.assertIn('Office clients commonly report Grace Period', grace['description'])
+
+        activated = resolve_license_status('Activated')
+        self.assertEqual(activated['variant'], 'success')
+        self.assertIn('already licensed', activated['description'])
+
+    def test_unknown_and_blank_fall_back(self):
+        from pykms_WebGui import LICENSE_STATUS_DESCRIPTIONS, resolve_license_status
+
+        unknown = resolve_license_status('Not A Real Status')
+        self.assertEqual(unknown['label'], 'Not A Real Status')
+        self.assertEqual(unknown['description'], LICENSE_STATUS_DESCRIPTIONS['Unknown']['description'])
+        self.assertEqual(unknown['variant'], LICENSE_STATUS_DESCRIPTIONS['Unknown']['variant'])
+
+        blank = resolve_license_status('   ')
+        self.assertEqual(blank['label'], 'Unknown')
+        self.assertEqual(blank['description'], unknown['description'])
+        self.assertEqual(resolve_license_status(None)['label'], 'Unknown')
+
+    def test_catalog_matches_dict(self):
+        from pykms_WebGui import (
+            LICENSE_STATUS_DESCRIPTIONS,
+            license_status_catalog,
+            resolve_license_status,
+        )
+
+        catalog = license_status_catalog()
+        self.assertEqual(set(catalog), set(LICENSE_STATUS_DESCRIPTIONS))
+        for label, entry in catalog.items():
+            info = resolve_license_status(label)
+            self.assertEqual(entry['tooltip'], info['tooltip'])
+            self.assertEqual(entry['description'], info['description'])
+            self.assertEqual(entry['variant'], info['variant'])
+
+
+class TestLicenseStatusTooltips(unittest.TestCase):
+    """Rendered pages and JSON expose the same status copy."""
+
+    def setUp(self):
+        os.environ['PYKMS_AUTH_DISABLED'] = 'true'
+        from pykms_WebGui import app
+
+        self.mock_client = Mock()
+        self.mock_client.id = 1
+        self.mock_client.machineName = 'TEST-PC'
+        self.mock_client.clientMachineId = 'test-machine-id'
+        self.mock_client.applicationId = '55c92734-d682-4d71-983e-d6ec3f16059f'
+        self.mock_client.applicationName = 'Windows'
+        self.mock_client.skuId = 'test-sku'
+        self.mock_client.skuName = 'Windows 10 Enterprise'
+        self.mock_client.licenseStatus = 'Grace Period'
+        self.mock_client.lastRequestTime = datetime.now()
+        self.mock_client.requestCount = 2
+        self.mock_client.kmsEpid = 'test-epid'
+        self.mock_client.ipAddress = '192.168.1.100'
+
+        mock_db = Mock()
+        mock_db.get_all_clients.return_value = [self.mock_client]
+        mock_db.get_unknown_activations.return_value = []
+
+        app.config['TESTING'] = True
+        app.config['db'] = mock_db
+        app.config['site_name'] = 'Test KMS'
+        self.app = app
+        self.client = app.test_client()
+
+    def test_clients_page_tooltip_and_legend(self):
+        from pykms_WebGui import (
+            LICENSE_STATUS_DESCRIPTIONS,
+            LICENSE_STATUS_HELP,
+            LICENSE_STATUS_NOTE,
+        )
+
+        response = self.client.get('/clients')
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn(LICENSE_STATUS_HELP, html)
+        self.assertIn(LICENSE_STATUS_NOTE, html)
+        self.assertIn('role="tooltip"', html)
+        self.assertIn('aria-describedby="status-tip-c-1"', html)
+        self.assertIn('tabindex="0"', html)
+        self.assertIn('status-tooltip.js', html)
+        self.assertIn(LICENSE_STATUS_DESCRIPTIONS['Grace Period']['description'], html)
+        self.assertIn('badge-warning', html)
+        self.assertIn('Status legend', html)
+        for label, entry in LICENSE_STATUS_DESCRIPTIONS.items():
+            self.assertIn(label, html)
+            self.assertIn(entry['description'], html)
+
+    def test_clients_unknown_status_keeps_raw_label(self):
+        from pykms_WebGui import LICENSE_STATUS_DESCRIPTIONS, LICENSE_STATUS_NOTE
+
+        self.mock_client.licenseStatus = 'NotAStatus'
+        response = self.client.get('/clients?search=NotAStatus')
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn('TEST-PC', html)
+        self.assertIn('aria-describedby="status-tip-c-1">NotAStatus</span>', html)
+        bubble = html.split('id="status-tip-c-1"', 1)[1][:900]
+        self.assertIn(LICENSE_STATUS_DESCRIPTIONS['Unknown']['description'], bubble)
+        self.assertIn(LICENSE_STATUS_NOTE, bubble)
+
+    def test_dashboard_tooltip(self):
+        from pykms_WebGui import LICENSE_STATUS_DESCRIPTIONS, LICENSE_STATUS_HELP, LICENSE_STATUS_NOTE
+
+        response = self.client.get('/')
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn('aria-describedby="status-tip-d-1"', html)
+        self.assertIn('role="tooltip"', html)
+        self.assertIn(LICENSE_STATUS_NOTE, html)
+        self.assertIn(LICENSE_STATUS_HELP, html)
+        self.assertIn(LICENSE_STATUS_DESCRIPTIONS['Grace Period']['description'], html)
+        self.assertNotIn('status-tip-modal', html)
+
+    def test_api_stats_includes_same_copy(self):
+        from pykms_WebGui import license_status_catalog
+
+        response = self.client.get('/api/stats')
+        self.assertEqual(response.status_code, 200)
+        data = response.get_json()
+        self.assertEqual(data['license_statuses'], license_status_catalog())
+        self.assertIn('before this server responded.', data['license_statuses']['Activated']['tooltip'])
+
+
 if __name__ == '__main__':
     unittest.main()
