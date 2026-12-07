@@ -63,9 +63,24 @@
         openTip = null;
     }
 
+    function tipStillEngaged() {
+        if (!openTip) return false;
+        var badge = openTip.querySelector(".status-badge");
+        var active = document.activeElement;
+        if (badge && active && (active === badge || badge.contains(active))) return true;
+        if (openTip.matches(":hover")) return true;
+        if (openBubble && openBubble.matches(":hover")) return true;
+        return false;
+    }
+
     function scheduleHide() {
         cancelHide();
-        hideTimer = setTimeout(hideNow, 200);
+        hideTimer = setTimeout(function() {
+            // Pointer-leave and focus-leave both arm this timer. Keep the
+            // explanation up while either trigger is still active.
+            if (tipStillEngaged()) return;
+            hideNow();
+        }, 200);
     }
 
     function show(tip) {
@@ -122,10 +137,13 @@
 
     document.addEventListener("keydown", function(e) {
         if (e.key !== "Escape" || !openTip) return;
-        var badge = openTip.querySelector(".status-badge");
+        // First Escape dismisses only the tooltip and leaves focus on the
+        // badge. Capture phase plus stopPropagation so a dialog handler
+        // (Client Details) does not also close.
         hideNow();
-        if (badge && document.activeElement === badge) badge.blur();
-    });
+        e.preventDefault();
+        e.stopPropagation();
+    }, true);
 
     document.addEventListener("pointerdown", function(e) {
         if (!openTip || belongsToOpen(e.target)) return;

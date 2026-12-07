@@ -114,6 +114,7 @@
             if (!modal || modal.classList.contains("hidden")) return;
             
             if (e.key === "Escape") {
+                if (e.defaultPrevented) return;
                 closeModal();
             } else if (e.key === "Tab") {
                 trapFocus(e);
