@@ -543,5 +543,241 @@ class TestLicenseStatusTooltips(unittest.TestCase):
         self.assertIn('before this server responded.', data['license_statuses']['Activated']['tooltip'])
 
 
+class TestRoleDenialLogout(unittest.TestCase):
+    """A missing OIDC role signs the user out instead of trapping them."""
+
+    ISSUER = 'https://sso.example.com/realms/tog'
+    CLIENT_ID = 'tog-kms'
+    REDIRECT = 'https://kms.example.com'
+    END_SESSION = ISSUER + '/protocol/openid-connect/logout'
+    ID_TOKEN = 'header.payload.sig'
+    _ENV_KEYS = (
+        'PYKMS_AUTH_DISABLED',
+        'PYKMS_OIDC_ISSUER',
+        'PYKMS_OIDC_CLIENT_ID',
+        'PYKMS_OIDC_CLIENT_SECRET',
+        'PYKMS_OIDC_REDIRECT_URI',
+        'PYKMS_OIDC_REQUIRED_ROLE',
+    )
+
+    def setUp(self):
+        self._saved_env = {key: os.environ.get(key) for key in self._ENV_KEYS}
+        os.environ['PYKMS_AUTH_DISABLED'] = 'false'
+        os.environ['PYKMS_OIDC_ISSUER'] = self.ISSUER
+        os.environ['PYKMS_OIDC_CLIENT_ID'] = self.CLIENT_ID
+        os.environ['PYKMS_OIDC_CLIENT_SECRET'] = 'secret'
+        os.environ['PYKMS_OIDC_REDIRECT_URI'] = self.REDIRECT
+        os.environ['PYKMS_OIDC_REQUIRED_ROLE'] = 'kms-admin'
+
+        from pykms_WebGui import app
+        app.config['TESTING'] = True
+        app.config['db'] = Mock()
+        app.config['site_name'] = 'Test KMS'
+        self.app = app
+        self.client = app.test_client()
+
+    def tearDown(self):
+        for key, value in self._saved_env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def _seed_session(self, roles=None, id_token=None):
+        with self.client.session_transaction() as sess:
+            sess['user'] = {
+                'name': 'Nope',
+                'email': 'nope@example.com',
+                'sub': 'user-1',
+                'realm_access': {'roles': list(roles or [])},
+                'resource_access': {'tog-kms': {'roles': []}},
+            }
+            sess['id_token'] = self.ID_TOKEN if id_token is None else id_token
+            sess['_csrf_token'] = 'stale-token'
+            sess.permanent = True
+
+    def _discovery(self, mock_get, endpoint=None):
+        response = Mock()
+        response.raise_for_status.return_value = None
+        response.json.return_value = {
+            'end_session_endpoint': self.END_SESSION if endpoint is None else endpoint,
+        }
+        mock_get.return_value = response
+        return mock_get
+
+    def _end_session_hrefs(self, html):
+        from html import unescape
+        import re
+        from urllib.parse import parse_qs, urlparse
+
+        hrefs = [
+            unescape(match)
+            for match in re.findall(r'href="([^"]+)"', html)
+            if 'logout' in unescape(match) or 'end_session' in unescape(match)
+        ]
+        parsed = []
+        for href in hrefs:
+            parts = urlparse(href)
+            parsed.append((href, parse_qs(parts.query)))
+        return parsed
+
+    @patch('requests.get')
+    def test_denied_page_clears_session_and_links_end_session(self, mock_get):
+        self._discovery(mock_get)
+        self._seed_session(roles=['someone-else'])
+
+        response = self.client.get('/')
+
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn('Location', response.headers)
+        with self.client.session_transaction() as sess:
+            self.assertNotIn('user', sess)
+            self.assertNotIn('id_token', sess)
+            self.assertNotIn('_csrf_token', sess)
+
+        html = response.get_data(as_text=True)
+        self.assertNotIn('http-equiv="refresh"', html.lower())
+        self.assertIn('You have been signed out', html)
+        self.assertIn('Sign in again', html)
+        self.assertIn('Sign in as a different user', html)
+        self.assertIn('theme.js', html)
+        self.assertIn('dark:text-white', html)
+
+        links = self._end_session_hrefs(html)
+        self.assertGreaterEqual(len(links), 2)
+        self.assertEqual(links[0][0], links[1][0])
+        query = links[0][1]
+        self.assertEqual(query['id_token_hint'], [self.ID_TOKEN])
+        self.assertEqual(query['client_id'], [self.CLIENT_ID])
+        self.assertEqual(query['post_logout_redirect_uri'], [self.REDIRECT + '/login'])
+        self.assertTrue(links[0][0].startswith(self.END_SESSION + '?'))
+        mock_get.assert_called()
+        self.assertIn('/.well-known/openid-configuration', mock_get.call_args.args[0])
+
+    @patch('requests.get')
+    def test_denial_does_not_loop_into_login(self, mock_get):
+        """The next request is logged out, and /login waits for the user to choose."""
+        self._discovery(mock_get)
+        self._seed_session()
+
+        denied = self.client.get('/')
+        self.assertEqual(denied.status_code, 403)
+
+        again = self.client.get('/')
+        self.assertEqual(again.status_code, 302)
+        self.assertIn('/login', again.headers['Location'])
+
+        login = self.client.get('/login', follow_redirects=False)
+        self.assertEqual(login.status_code, 200)
+        self.assertNotIn(self.ISSUER, login.headers.get('Location', ''))
+        body = login.get_data(as_text=True)
+        self.assertIn('Sign in with SSO', body)
+        self.assertIn('/auth/login', body)
+        self.assertNotIn(self.ISSUER, body)
+
+    @patch('requests.get')
+    def test_callback_denial_clears_session_without_redirect(self, mock_get):
+        from pykms_WebGui import oauth
+
+        self._discovery(mock_get)
+        keycloak = Mock()
+        keycloak.authorize_access_token.return_value = {
+            'userinfo': {'name': 'Nope', 'email': 'nope@example.com', 'sub': 'user-1'},
+            'access_token': 'access-token',
+            'id_token': self.ID_TOKEN,
+        }
+        with patch.object(oauth, 'keycloak', keycloak, create=True), \
+                patch('pykms_WebGui.verify_access_token', return_value={
+                    'realm_access': {'roles': []},
+                    'resource_access': {},
+                }):
+            response = self.client.get('/auth/callback')
+
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn('Location', response.headers)
+        with self.client.session_transaction() as sess:
+            self.assertNotIn('user', sess)
+            self.assertNotIn('id_token', sess)
+        html = response.get_data(as_text=True)
+        query = self._end_session_hrefs(html)[0][1]
+        self.assertEqual(query['id_token_hint'], [self.ID_TOKEN])
+        self.assertEqual(query['post_logout_redirect_uri'], [self.REDIRECT + '/login'])
+
+    @patch('requests.get')
+    def test_callback_with_role_keeps_the_session(self, mock_get):
+        from pykms_WebGui import oauth
+
+        self._discovery(mock_get)
+        keycloak = Mock()
+        keycloak.authorize_access_token.return_value = {
+            'userinfo': {'name': 'Admin', 'email': 'admin@example.com', 'sub': 'user-2'},
+            'access_token': 'access-token',
+            'id_token': self.ID_TOKEN,
+        }
+        with patch.object(oauth, 'keycloak', keycloak, create=True), \
+                patch('pykms_WebGui.verify_access_token', return_value={
+                    'realm_access': {'roles': ['kms-admin']},
+                    'resource_access': {},
+                }):
+            response = self.client.get('/auth/callback')
+
+        self.assertEqual(response.status_code, 302)
+        self.assertNotIn('logout', response.headers['Location'])
+        with self.client.session_transaction() as sess:
+            self.assertEqual(sess['user']['name'], 'Admin')
+            self.assertEqual(sess['id_token'], self.ID_TOKEN)
+
+    @patch('requests.get')
+    def test_api_denial_clears_session(self, mock_get):
+        self._discovery(mock_get)
+        self._seed_session()
+        response = self.client.get('/api/stats')
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.get_json()['error'], 'Insufficient permissions')
+        with self.client.session_transaction() as sess:
+            self.assertNotIn('user', sess)
+            self.assertNotIn('id_token', sess)
+
+    def test_csrf_forbidden_does_not_sign_the_user_out(self):
+        self._seed_session(roles=['kms-admin'])
+        response = self.client.post('/logout')
+        self.assertEqual(response.status_code, 403)
+        html = response.get_data(as_text=True)
+        self.assertNotIn('You have been signed out', html)
+        self.assertNotIn(self.END_SESSION, html)
+        with self.client.session_transaction() as sess:
+            self.assertEqual(sess.get('id_token'), self.ID_TOKEN)
+            self.assertIn('user', sess)
+
+    @patch('requests.get')
+    def test_end_session_endpoint_from_discovery(self, mock_get):
+        from pykms_WebGui import fetch_end_session_endpoint
+
+        self._discovery(mock_get)
+        self.assertEqual(fetch_end_session_endpoint(self.ISSUER), self.END_SESSION)
+
+        self._discovery(mock_get, endpoint='https://evil.example/logout')
+        fallback = fetch_end_session_endpoint(self.ISSUER)
+        self.assertEqual(fallback, self.ISSUER + '/protocol/openid-connect/logout')
+        self.assertNotIn('evil.example', fallback)
+
+        mock_get.side_effect = OSError('discovery down')
+        self.assertEqual(
+            fetch_end_session_endpoint(self.ISSUER),
+            self.ISSUER + '/protocol/openid-connect/logout',
+        )
+
+    @patch('requests.get')
+    def test_missing_id_token_omits_hint(self, mock_get):
+        self._discovery(mock_get)
+        self._seed_session(id_token='')
+        response = self.client.get('/')
+        self.assertEqual(response.status_code, 403)
+        query = self._end_session_hrefs(response.get_data(as_text=True))[0][1]
+        self.assertNotIn('id_token_hint', query)
+        self.assertEqual(query['client_id'], [self.CLIENT_ID])
+        self.assertEqual(query['post_logout_redirect_uri'], [self.REDIRECT + '/login'])
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -14,7 +14,9 @@
             <p class="error-code">{{ code }}</p>
             <h1 class="text-2xl font-bold text-gray-900 dark:text-white mt-4">{{ message }}</h1>
             <p class="text-muted mt-2">
-                {% if code == 404 %}
+                {% if signed_out %}
+                You have been signed out. Sign in again with an account that has access, or sign in as a different user.
+                {% elif code == 404 %}
                 The page you're looking for doesn't exist or has been moved.
                 {% elif code == 403 %}
                 You don't have permission to access this resource.
@@ -25,6 +27,16 @@
                 {% endif %}
             </p>
             <div class="mt-8 flex flex-col sm:flex-row gap-4 justify-center">
+                {% if signed_out and end_session_url %}
+                <a href="{{ end_session_url }}" class="btn btn-primary">
+                    <i class="fas fa-sign-in-alt mr-2" aria-hidden="true"></i>
+                    Sign in again
+                </a>
+                <a href="{{ end_session_url }}" class="btn btn-secondary">
+                    <i class="fas fa-user-friends mr-2" aria-hidden="true"></i>
+                    Sign in as a different user
+                </a>
+                {% else %}
                 <a href="{{ url_for('index') }}" class="btn btn-primary">
                     <i class="fas fa-home mr-2" aria-hidden="true"></i>
                     Go to Dashboard
@@ -33,6 +45,7 @@
                     <i class="fas fa-arrow-left mr-2" aria-hidden="true"></i>
                     Go Back
                 </button>
+                {% endif %}
             </div>
         </div>
     </div>

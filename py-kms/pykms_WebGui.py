@@ -29,7 +29,7 @@ import logging
 import secrets
 from datetime import datetime, timezone
 from functools import wraps
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urlencode, urljoin, urlparse
 
 from flask import (
     Flask, render_template, jsonify, request, current_app,
@@ -403,6 +403,109 @@ def check_required_role():
     return False
 
 
+def oidc_post_logout_redirect_uri(config=None):
+    """Registered post-logout URL: <PYKMS_OIDC_REDIRECT_URI>/login."""
+    config = config or get_oidc_config()
+    base = (config.get('redirect_uri') or '').rstrip('/')
+    if not base:
+        return url_for('login')
+    return base + '/login'
+
+
+def _on_issuer(url, issuer):
+    """True when url is https on the same host as the issuer."""
+    issuer_parts = urlparse(_normalize_issuer(issuer))
+    parts = urlparse(url or '')
+    return (
+        parts.scheme == 'https'
+        and parts.netloc == issuer_parts.netloc
+        and bool(parts.netloc)
+    )
+
+
+def fetch_end_session_endpoint(issuer):
+    """RP-initiated logout URL from the issuer's discovery document.
+
+    An endpoint that is missing, unreadable, or not on the issuer host falls
+    back to Keycloak's standard logout path on that same host.
+    """
+    import requests
+
+    issuer = _normalize_issuer(issuer)
+    fallback = f"{issuer}/protocol/openid-connect/logout" if issuer else ''
+    if not issuer:
+        return fallback
+    try:
+        response = requests.get(
+            f"{issuer}/.well-known/openid-configuration",
+            timeout=5,
+        )
+        response.raise_for_status()
+        endpoint = (response.json() or {}).get('end_session_endpoint') or ''
+    except Exception as e:
+        loggersrv.warning("OIDC discovery failed while building logout URL: %s", e)
+        endpoint = ''
+    if endpoint and _on_issuer(endpoint, issuer):
+        return endpoint
+    if endpoint:
+        loggersrv.warning("Ignoring off-issuer end_session_endpoint: %s", endpoint)
+    return fallback
+
+
+def build_end_session_url(id_token=None):
+    """Keycloak/OIDC end-session URL, or the local login page if OIDC is unset.
+
+    Includes client_id, post_logout_redirect_uri, and id_token_hint when the
+    caller still has the ID token. The caller must capture that token before
+    session.clear().
+    """
+    config = get_oidc_config()
+    issuer = _normalize_issuer(config.get('issuer'))
+    if not issuer:
+        return url_for('login')
+    endpoint = fetch_end_session_endpoint(issuer)
+    params = {
+        'client_id': config.get('client_id') or 'tog-kms',
+        'post_logout_redirect_uri': oidc_post_logout_redirect_uri(config),
+    }
+    if id_token:
+        params['id_token_hint'] = id_token
+    separator = '&' if '?' in endpoint else '?'
+    return endpoint + separator + urlencode(params)
+
+
+def deny_missing_role():
+    """Sign the user out completely and explain that the role is missing.
+
+    The Flask session is cleared before the response is built, so a denial
+    cannot leave a usable session. The HTML page links to the provider's
+    end-session endpoint; it does not redirect, so login cannot loop.
+    """
+    id_token = session.get('id_token')
+    session.clear()
+    loggersrv.info("Access denied for missing OIDC role; local session cleared")
+
+    if request.is_json or request.path.startswith('/api/'):
+        return jsonify({'error': 'Insufficient permissions'}), 403
+
+    return render_template(
+        'error.html',
+        code=403,
+        message='You do not have the required role to access this application.',
+        signed_out=True,
+        end_session_url=build_end_session_url(id_token),
+    ), 403
+
+
+def _keycloak_client():
+    """Return the registered Keycloak OAuth client, registering it if needed."""
+    if is_auth_disabled():
+        return None
+    if not hasattr(oauth, 'keycloak'):
+        configure_oauth()
+    return getattr(oauth, 'keycloak', None)
+
+
 def login_required(f):
     """Decorator to require authentication."""
     @wraps(f)
@@ -417,10 +520,7 @@ def login_required(f):
             return redirect(url_for('login'))
         
         if not check_required_role():
-            if request.is_json or request.path.startswith('/api/'):
-                return jsonify({'error': 'Insufficient permissions'}), 403
-            return render_template('error.html', code=403, 
-                message='You do not have the required role to access this application.'), 403
+            return deny_missing_role()
         
         return f(*args, **kwargs)
     return decorated_function
@@ -591,15 +691,32 @@ def handle_exception(e):
 # Authentication routes
 @app.route('/login')
 def login():
-    """Initiate OIDC login flow."""
+    """Show the sign-in page. OIDC starts only when the user chooses it.
+
+    Post-logout redirects land here. Starting the provider redirect immediately
+    would sign the user straight back in and loop a role denial.
+    """
     if is_auth_disabled():
         return redirect(url_for('index'))
-    
-    keycloak = oauth.keycloak if hasattr(oauth, 'keycloak') else None
-    if not keycloak:
-        return render_template('error.html', code=500, 
+
+    if not get_oidc_config()['issuer']:
+        return render_template('error.html', code=500,
             message='Authentication is not configured. Set PYKMS_OIDC_ISSUER.'), 500
-    
+
+    return render_template('login.html')
+
+
+@app.route('/auth/login')
+def auth_login():
+    """Start the OIDC authorization redirect."""
+    if is_auth_disabled():
+        return redirect(url_for('index'))
+
+    keycloak = _keycloak_client()
+    if not keycloak:
+        return render_template('error.html', code=500,
+            message='Authentication is not configured. Set PYKMS_OIDC_ISSUER.'), 500
+
     config = get_oidc_config()
     redirect_uri = urljoin(config['redirect_uri'], url_for('auth_callback'))
     return keycloak.authorize_redirect(redirect_uri)
@@ -610,10 +727,10 @@ def auth_callback():
     """Handle OIDC callback."""
     if is_auth_disabled():
         return redirect(url_for('index'))
-    
-    keycloak = oauth.keycloak if hasattr(oauth, 'keycloak') else None
+
+    keycloak = _keycloak_client()
     if not keycloak:
-        return render_template('error.html', code=500, 
+        return render_template('error.html', code=500,
             message='Authentication is not configured.'), 500
     
     try:
@@ -639,11 +756,10 @@ def auth_callback():
         session['id_token'] = token.get('id_token')
         session.permanent = True
         
-        # Check required role
+        # Missing role is a full logout: keep the ID token only long enough
+        # for deny_missing_role() to build the end-session link, then clear.
         if not check_required_role():
-            session.clear()
-            return render_template('error.html', code=403,
-                message='You do not have the required role to access this application.'), 403
+            return deny_missing_role()
         
         # Use stored relative path
         next_url = session.pop('next_url', '/')
@@ -664,22 +780,10 @@ def logout():
     if is_auth_disabled():
         session.clear()
         return redirect(url_for('index'))
-    
-    config = get_oidc_config()
+
     id_token = session.get('id_token')
     session.clear()
-    
-    if config['issuer'] and id_token:
-        # Redirect to Keycloak end_session endpoint
-        post_logout_uri = urljoin(config['redirect_uri'], url_for('login'))
-        logout_url = (
-            f"{config['issuer']}/protocol/openid-connect/logout"
-            f"?id_token_hint={id_token}"
-            f"&post_logout_redirect_uri={post_logout_uri}"
-        )
-        return redirect(logout_url)
-    
-    return redirect(url_for('login'))
+    return redirect(build_end_session_url(id_token))
 
 
 # Main routes
